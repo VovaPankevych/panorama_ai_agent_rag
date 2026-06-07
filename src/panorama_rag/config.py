@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     tg_api_id: int | None = None
     tg_api_hash: str | None = None
     tg_session: str | None = None
+    tg_phone: str | None = None
 
     # Database
     database_url: str | None = None

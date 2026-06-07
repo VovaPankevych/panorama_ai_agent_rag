@@ -29,3 +29,9 @@ def test_parse_filter_splits_and_strips():
     assert parse_filter("123, @foo ,456") == {"123", "@foo", "456"}
     assert parse_filter("") == set()
     assert parse_filter(None) == set()
+
+
+def test_phone_reads_from_env(monkeypatch):
+    monkeypatch.setenv("TG_PHONE", "+380638561105")
+    s = Settings(_env_file=None)
+    assert s.tg_phone == "+380638561105"

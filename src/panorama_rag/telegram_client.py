@@ -33,10 +33,19 @@ def build_client(settings: Settings) -> TelegramClient:
     )
 
 
+async def start_client(client: TelegramClient, settings: Settings) -> None:
+    """Connect and authorize. Uses TG_PHONE if set so login won't prompt for the phone."""
+    if settings.tg_phone:
+        log.info("Using phone %s from config", settings.tg_phone)
+        await client.start(phone=settings.tg_phone)
+    else:
+        await client.start()
+
+
 async def login(settings: Settings) -> str:
     """Interactive login. Returns a StringSession to save into TG_SESSION."""
     client = build_client(settings)
-    await client.start()  # prompts for phone, code, and 2FA password as needed
+    await start_client(client, settings)  # prompts for the code (and 2FA password) as needed
     session_str = client.session.save()
     await client.disconnect()
     return session_str

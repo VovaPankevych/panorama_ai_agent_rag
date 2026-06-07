@@ -7,7 +7,7 @@ import logging
 from . import db as db_module
 from .config import get_settings, parse_filter
 from .ingest import run_backfill, run_sync
-from .telegram_client import TelegramSource, build_client, login
+from .telegram_client import TelegramSource, build_client, login, start_client
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -67,7 +67,7 @@ async def _cmd_ingest(kind: str) -> None:
     settings = get_settings()
     pool = await _require_db(settings)
     client = build_client(settings)
-    await client.start()
+    await start_client(client, settings)
     try:
         source = TelegramSource(client)
         adapter = _DbAdapter(pool)
