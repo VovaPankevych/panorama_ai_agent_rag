@@ -36,7 +36,7 @@ def build_client(settings: Settings) -> TelegramClient:
 async def start_client(client: TelegramClient, settings: Settings) -> None:
     """Connect and authorize. Uses TG_PHONE if set so login won't prompt for the phone."""
     if settings.tg_phone:
-        log.info("Using phone %s from config", settings.tg_phone)
+        log.info("Using stored phone ending in %s", settings.tg_phone[-4:])
         await client.start(phone=settings.tg_phone)
     else:
         await client.start()
