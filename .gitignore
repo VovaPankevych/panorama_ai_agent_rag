@@ -1,1 +1,16 @@
 /.idea
+
+# Secrets & local state
+.env
+*.session
+*.session-journal
+
+# Logs
+*.log
+
+# Python / build
+.venv/
+__pycache__/
+*.pyc
+dist/
+
