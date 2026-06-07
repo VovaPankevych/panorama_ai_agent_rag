@@ -23,6 +23,7 @@ uv run panorama-rag qr-login   # alternative: scan a QR from the official app â€
                                # Telegram app -> Settings -> Devices -> Link Desktop Device.
 # paste the printed TG_SESSION=... line into .env
 
+uv run panorama-rag preview    # DRY RUN: print a small sample of fetched data, no DB writes (try first)
 uv run panorama-rag backfill   # one-time: pull full history of every dialog
 uv run panorama-rag sync       # repeatable: pull only new messages (cron this)
 uv run panorama-rag status     # per-chat message counts and backfill state

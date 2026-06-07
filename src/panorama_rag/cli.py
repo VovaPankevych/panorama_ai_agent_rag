@@ -7,6 +7,7 @@ import logging
 from . import db as db_module
 from .config import get_settings, parse_filter
 from .ingest import run_backfill, run_sync
+from .preview import run_preview
 from .telegram_client import TelegramSource, build_client, login, qr_login, start_client
 
 
@@ -18,6 +19,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("backfill", help="Backfill full history for all dialogs")
     sub.add_parser("sync", help="Incrementally ingest new messages since last run")
     sub.add_parser("status", help="Print per-chat message counts and sync state")
+    p_preview = sub.add_parser(
+        "preview", help="Dry run: print a small sample of fetched data (no DB writes)"
+    )
+    p_preview.add_argument("--chats", type=int, default=3, help="how many dialogs to sample (default 3)")
+    p_preview.add_argument("--messages", type=int, default=5, help="messages per dialog (default 5)")
+    p_preview.add_argument("--chat", default=None, help="only this chat (id or @username)")
     return parser
 
 
@@ -91,6 +98,18 @@ async def _cmd_ingest(kind: str) -> None:
         await pool.close()
 
 
+async def _cmd_preview(args) -> None:
+    settings = get_settings()
+    client = build_client(settings)
+    await start_client(client, settings)
+    try:
+        await run_preview(
+            client, n_chats=args.chats, n_messages=args.messages, only=args.chat
+        )
+    finally:
+        await client.disconnect()
+
+
 async def _cmd_status() -> None:
     settings = get_settings()
     pool = await _require_db(settings)
@@ -124,6 +143,8 @@ def main() -> None:
         asyncio.run(_cmd_qr_login())
     elif args.command in ("backfill", "sync"):
         asyncio.run(_cmd_ingest(args.command))
+    elif args.command == "preview":
+        asyncio.run(_cmd_preview(args))
     elif args.command == "status":
         asyncio.run(_cmd_status())
 
