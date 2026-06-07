@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.29",
     "pydantic>=2",
     "pydantic-settings>=2",
+    "qrcode>=7",
 ]
 
 [project.scripts]

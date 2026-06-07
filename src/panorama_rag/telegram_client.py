@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from telethon import TelegramClient
-from telethon.errors import FloodWaitError
+from telethon.errors import FloodWaitError, SessionPasswordNeededError
 from telethon.sessions import StringSession
 
 from .config import Settings
@@ -49,6 +49,51 @@ async def login(settings: Settings) -> str:
     session_str = client.session.save()
     await client.disconnect()
     return session_str
+
+
+def _print_qr(url: str) -> None:
+    import qrcode
+
+    qr = qrcode.QRCode(border=2)
+    qr.add_data(url)
+    qr.make(fit=True)
+    qr.print_ascii(invert=True)
+    print("\nCan't scan it? Open this same login link from another logged-in Telegram:")
+    print(url + "\n")
+
+
+async def qr_login(settings: Settings) -> str:
+    """Log in by QR code — no SMS/app code needed. Returns a StringSession.
+
+    Approve it from an already-logged-in official app:
+    Settings -> Devices -> Link Desktop Device, then scan the code.
+    """
+    client = build_client(settings)
+    await client.connect()
+    try:
+        if await client.is_user_authorized():
+            return client.session.save()
+        qr = await client.qr_login()
+        while True:
+            _print_qr(qr.url)
+            print(
+                "Telegram app -> Settings -> Devices -> Link Desktop Device, "
+                "then scan the QR above. Waiting (Ctrl-C to abort)..."
+            )
+            try:
+                await qr.wait(timeout=60)
+                break
+            except asyncio.TimeoutError:
+                await qr.recreate()  # token expires (~30-60s); regenerate and redisplay
+            except SessionPasswordNeededError:
+                from getpass import getpass
+
+                password = getpass("Two-step verification password: ")
+                await client.sign_in(password=password)
+                break
+        return client.session.save()
+    finally:
+        await client.disconnect()
 
 
 class TelegramSource:

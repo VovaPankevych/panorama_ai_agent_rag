@@ -19,6 +19,8 @@ is a separate later project that reads these tables.
 
 ```bash
 uv run panorama-rag login      # interactive: phone + code (+ 2FA). Prints TG_SESSION.
+uv run panorama-rag qr-login   # alternative: scan a QR from the official app — no code needed.
+                               # Telegram app -> Settings -> Devices -> Link Desktop Device.
 # paste the printed TG_SESSION=... line into .env
 
 uv run panorama-rag backfill   # one-time: pull full history of every dialog

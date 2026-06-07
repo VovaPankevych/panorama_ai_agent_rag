@@ -7,13 +7,14 @@ import logging
 from . import db as db_module
 from .config import get_settings, parse_filter
 from .ingest import run_backfill, run_sync
-from .telegram_client import TelegramSource, build_client, login, start_client
+from .telegram_client import TelegramSource, build_client, login, qr_login, start_client
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="panorama-rag", description="Telegram ingestion layer")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("login", help="Interactive login; prints a session string for TG_SESSION")
+    sub.add_parser("qr-login", help="Log in by scanning a QR code (no SMS/app code needed)")
     sub.add_parser("backfill", help="Backfill full history for all dialogs")
     sub.add_parser("sync", help="Incrementally ingest new messages since last run")
     sub.add_parser("status", help="Print per-chat message counts and sync state")
@@ -23,6 +24,13 @@ def build_parser() -> argparse.ArgumentParser:
 async def _cmd_login() -> None:
     settings = get_settings()
     session_str = await login(settings)
+    print("\nLogin successful. Add this line to your .env:\n")
+    print(f"TG_SESSION={session_str}\n")
+
+
+async def _cmd_qr_login() -> None:
+    settings = get_settings()
+    session_str = await qr_login(settings)
     print("\nLogin successful. Add this line to your .env:\n")
     print(f"TG_SESSION={session_str}\n")
 
@@ -112,6 +120,8 @@ def main() -> None:
     args = build_parser().parse_args()
     if args.command == "login":
         asyncio.run(_cmd_login())
+    elif args.command == "qr-login":
+        asyncio.run(_cmd_qr_login())
     elif args.command in ("backfill", "sync"):
         asyncio.run(_cmd_ingest(args.command))
     elif args.command == "status":
