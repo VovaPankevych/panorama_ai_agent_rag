@@ -1,0 +1,77 @@
+# panorama_rag — Telegram ingestion layer
+
+Logs into your own Telegram account via MTProto (Telethon) and ingests text +
+metadata from all your dialogs into Supabase Postgres. Resumable backfill plus
+cheap incremental resync. This is sub-project 1 of a RAG system; indexing/search
+is a separate later project that reads these tables.
+
+## Setup
+
+1. Create a Telegram app at https://my.telegram.org → API development tools → get
+   `api_id` and `api_hash`. (The `api_id` identifies the *app*, not the account —
+   it does not have to belong to the account whose history you read.)
+2. Create a Supabase project; copy the **Direct connection** (or Session pooler)
+   Postgres URI from Project Settings → Database.
+3. `cp .env.example .env` and fill in `TG_API_ID`, `TG_API_HASH`, `DATABASE_URL`.
+4. `uv sync`
+
+## Usage
+
+```bash
+uv run panorama-rag login      # interactive: phone + code (+ 2FA). Prints TG_SESSION.
+# paste the printed TG_SESSION=... line into .env
+
+uv run panorama-rag backfill   # one-time: pull full history of every dialog
+uv run panorama-rag sync       # repeatable: pull only new messages (cron this)
+uv run panorama-rag status     # per-chat message counts and backfill state
+```
+
+Run `sync` on a schedule, e.g. crontab:
+
+```
+0 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag sync >> sync.log 2>&1
+```
+
+## Security
+
+- **`TG_SESSION` grants full access to your Telegram account.** Treat it like a
+  password. It lives only in `.env` (gitignored). Revoke anytime in Telegram →
+  Settings → Devices.
+- `DATABASE_URL` contains your DB password — same treatment.
+- Only run this against an account you own or are explicitly authorized to access.
+
+## Development
+
+```bash
+uv run pytest -v                # unit tests (live DB tests skip without TEST_DATABASE_URL)
+
+# To run the DB idempotency tests against a throwaway Postgres (Docker):
+docker run --rm -d --name pg-test -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16
+export TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:55432/postgres"
+uv run pytest tests/test_db_upsert.py -v
+docker stop pg-test
+
+# No Docker? The `pgserver` package bundles Postgres binaries (no system install):
+#   uv pip install pgserver
+# then start an ephemeral server in a temp dir and point TEST_DATABASE_URL at its URI.
+```
+
+## Manual smoke test (requires a real account + Supabase)
+
+```bash
+uv run panorama-rag login                 # complete phone/code/2FA, paste TG_SESSION into .env
+uv run panorama-rag backfill              # watch progress logs; let it finish (or Ctrl-C midway)
+uv run panorama-rag status                # confirm chats show message counts and [done]
+uv run panorama-rag backfill              # re-run: completed chats are skipped, no duplicates
+uv run panorama-rag sync                  # confirm it reports few/zero new messages
+```
+
+Verify in Supabase: `SELECT count(*) FROM tg_messages;` is non-zero and stable
+across a repeated `sync`.
+
+## Scope
+
+Captures text + metadata only; media is recorded as a type label + file id
+reference (no binaries downloaded). Edits are captured opportunistically;
+deletions are not tracked. See
+`docs/superpowers/specs/2026-06-07-telegram-ingestion-design.md`.
