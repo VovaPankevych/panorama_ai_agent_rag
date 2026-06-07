@@ -1,0 +1,122 @@
+"""Command-line interface: login / backfill / sync / status."""
+
+import argparse
+import asyncio
+import logging
+
+from . import db as db_module
+from .config import get_settings, parse_filter
+from .ingest import run_backfill, run_sync
+from .telegram_client import TelegramSource, build_client, login
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="panorama-rag", description="Telegram ingestion layer")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("login", help="Interactive login; prints a session string for TG_SESSION")
+    sub.add_parser("backfill", help="Backfill full history for all dialogs")
+    sub.add_parser("sync", help="Incrementally ingest new messages since last run")
+    sub.add_parser("status", help="Print per-chat message counts and sync state")
+    return parser
+
+
+async def _cmd_login() -> None:
+    settings = get_settings()
+    session_str = await login(settings)
+    print("\nLogin successful. Add this line to your .env:\n")
+    print(f"TG_SESSION={session_str}\n")
+
+
+async def _require_db(settings):
+    if not settings.database_url:
+        raise RuntimeError("DATABASE_URL is required (see .env.example)")
+    pool = await db_module.connect(settings.database_url)
+    async with pool.acquire() as conn:
+        await db_module.apply_schema(conn)
+    return pool
+
+
+class _DbAdapter:
+    """Binds the db module's functions to a pooled connection for ingest.py."""
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    async def _run(self, fn, *args):
+        async with self._pool.acquire() as conn:
+            return await fn(conn, *args)
+
+    async def upsert_chats(self, chats):
+        await self._run(db_module.upsert_chats, chats)
+
+    async def upsert_senders(self, senders):
+        await self._run(db_module.upsert_senders, senders)
+
+    async def upsert_messages(self, messages):
+        await self._run(db_module.upsert_messages, messages)
+
+    async def get_sync_state(self, chat_id):
+        return await self._run(db_module.get_sync_state, chat_id)
+
+    async def update_sync_state(self, chat_id, newest, oldest, backfill_complete):
+        async with self._pool.acquire() as conn:
+            await db_module.update_sync_state(conn, chat_id, newest, oldest, backfill_complete)
+
+
+async def _cmd_ingest(kind: str) -> None:
+    settings = get_settings()
+    pool = await _require_db(settings)
+    client = build_client(settings)
+    await client.start()
+    try:
+        source = TelegramSource(client)
+        adapter = _DbAdapter(pool)
+        include = parse_filter(settings.include_chats)
+        exclude = parse_filter(settings.exclude_chats)
+        runner = run_backfill if kind == "backfill" else run_sync
+        await runner(
+            source, adapter, batch_size=settings.batch_size,
+            include=include, exclude=exclude,
+        )
+    finally:
+        await client.disconnect()
+        await pool.close()
+
+
+async def _cmd_status() -> None:
+    settings = get_settings()
+    pool = await _require_db(settings)
+    try:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT c.id, c.title,
+                       count(m.message_id) AS msgs,
+                       s.backfill_complete
+                FROM tg_chats c
+                LEFT JOIN tg_messages m ON m.chat_id = c.id
+                LEFT JOIN tg_sync_state s ON s.chat_id = c.id
+                GROUP BY c.id, c.title, s.backfill_complete
+                ORDER BY msgs DESC
+                """
+            )
+        for r in rows:
+            done = "done" if r["backfill_complete"] else "pending"
+            print(f"{r['id']:>16}  {r['msgs']:>8}  [{done}]  {r['title'] or ''}")
+    finally:
+        await pool.close()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    args = build_parser().parse_args()
+    if args.command == "login":
+        asyncio.run(_cmd_login())
+    elif args.command in ("backfill", "sync"):
+        asyncio.run(_cmd_ingest(args.command))
+    elif args.command == "status":
+        asyncio.run(_cmd_status())
+
+
+if __name__ == "__main__":
+    main()
