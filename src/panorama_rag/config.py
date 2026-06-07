@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     inter_batch_delay: float = 0.0
     flood_sleep_threshold: int = 60
 
+    # Client identity sent to Telegram on connect. Telethon's defaults advertise the
+    # library and host ("PC 64bit" / Telethon version), which Telegram's anti-abuse
+    # checks can flag. Stable, plain values present a cleaner, consistent client.
+    device_model: str = "Panorama RAG"
+    system_version: str = "1.0"
+    app_version: str = "0.1.0"
+    lang_code: str = "en"
+
 
 def parse_filter(value: str | None) -> set[str]:
     if not value:

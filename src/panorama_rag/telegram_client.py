@@ -25,6 +25,11 @@ def build_client(settings: Settings) -> TelegramClient:
         settings.tg_api_id,
         settings.tg_api_hash,
         flood_sleep_threshold=settings.flood_sleep_threshold,
+        device_model=settings.device_model,
+        system_version=settings.system_version,
+        app_version=settings.app_version,
+        lang_code=settings.lang_code,
+        system_lang_code=settings.lang_code,
     )
 
 
