@@ -1,0 +1,63 @@
+"""Telethon edge: build client, interactive login, dialog/message iteration."""
+
+import asyncio
+import logging
+
+from telethon import TelegramClient
+from telethon.errors import FloodWaitError
+from telethon.sessions import StringSession
+
+from .config import Settings
+
+log = logging.getLogger("panorama_rag.telegram")
+
+
+async def sleep_for_flood(err: FloodWaitError, sleeper=asyncio.sleep) -> None:
+    log.warning("FloodWait: sleeping %s seconds", err.seconds)
+    await sleeper(err.seconds)
+
+
+def build_client(settings: Settings) -> TelegramClient:
+    if not settings.tg_api_id or not settings.tg_api_hash:
+        raise RuntimeError("TG_API_ID and TG_API_HASH are required (see .env.example)")
+    return TelegramClient(
+        StringSession(settings.tg_session or None),
+        settings.tg_api_id,
+        settings.tg_api_hash,
+        flood_sleep_threshold=settings.flood_sleep_threshold,
+    )
+
+
+async def login(settings: Settings) -> str:
+    """Interactive login. Returns a StringSession to save into TG_SESSION."""
+    client = build_client(settings)
+    await client.start()  # prompts for phone, code, and 2FA password as needed
+    session_str = client.session.save()
+    await client.disconnect()
+    return session_str
+
+
+class TelegramSource:
+    """Adapts a connected TelegramClient to the interface ingest.py expects."""
+
+    def __init__(self, client: TelegramClient):
+        self._client = client
+
+    async def iter_dialogs(self):
+        async for dialog in self._client.iter_dialogs():
+            yield dialog
+
+    async def iter_messages(self, entity, offset_id=0, min_id=0):
+        while True:
+            try:
+                async for msg in self._client.iter_messages(
+                    entity, offset_id=offset_id, min_id=min_id
+                ):
+                    yield msg
+                return
+            except FloodWaitError as err:
+                await sleep_for_flood(err)
+                # loop retries the iteration after sleeping
+
+    def entity_for(self, dialog_id):
+        return dialog_id
