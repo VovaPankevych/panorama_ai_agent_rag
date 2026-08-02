@@ -33,3 +33,29 @@ class Message:
     media_type: str | None
     media_file_id: str | None
     is_service: bool
+
+
+@dataclass(frozen=True)
+class IndexMessage:
+    """A message joined to its sender's profile, ready for chunking."""
+
+    message_id: int
+    date: datetime
+    sender_id: int | None
+    sender_first_name: str | None
+    sender_last_name: str | None
+    sender_username: str | None
+    text: str
+    media_type: str | None
+    is_forwarded: bool
+    is_service: bool
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """One rendered, embeddable unit of conversation."""
+
+    id: str
+    text: str
+    content_hash: str
+    metadata: dict

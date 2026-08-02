@@ -24,6 +24,25 @@ class Settings(BaseSettings):
     inter_batch_delay: float = 0.0
     flood_sleep_threshold: int = 60
 
+    # Embeddings (OpenAI)
+    openai_api_key: str | None = None
+    embedding_model: str = "text-embedding-3-large"
+    embedding_dimensions: int = 3072
+    embed_batch_size: int = 128
+    openai_max_retries: int = 5
+
+    # Vector store (Chroma Cloud)
+    chroma_api_key: str | None = None
+    chroma_tenant: str | None = None
+    chroma_database: str | None = None
+    chroma_collection: str = "tg_chunks"
+    chroma_upsert_batch: int = 100
+
+    # Chunking — values measured against the real corpus, see the design spec
+    chunk_target_tokens: int = 384
+    chunk_overlap_tokens: int = 76
+    chunk_hard_gap_seconds: int = 21600  # 6 hours
+
     # Client identity sent to Telegram on connect. Telethon's defaults advertise the
     # library and host ("PC 64bit" / Telethon version), which Telegram's anti-abuse
     # checks can flag. Stable, plain values present a cleaner, consistent client.

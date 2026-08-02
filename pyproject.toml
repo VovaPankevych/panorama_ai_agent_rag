@@ -9,6 +9,9 @@ dependencies = [
     "pydantic>=2",
     "pydantic-settings>=2",
     "qrcode>=7",
+    "langchain-openai>=1.4.1",
+    "langchain-chroma>=1.1.0",
+    "tiktoken>=0.13.0",
 ]
 
 [project.scripts]
