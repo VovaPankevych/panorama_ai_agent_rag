@@ -54,10 +54,23 @@ export TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:55432/postgre
 uv run pytest tests/test_db_upsert.py -v
 docker stop pg-test
 
-# No Docker? The `pgserver` package bundles Postgres binaries (no system install):
-#   uv pip install pgserver
-# then start an ephemeral server in a temp dir and point TEST_DATABASE_URL at its URI.
+# No Docker? `pgserver` (a dev dependency) bundles Postgres binaries — no system
+# install. The server stops when the process that created it exits, so start it and
+# run pytest in the SAME process:
+uv run python - <<'PY'
+import os, tempfile, pgserver, pytest
+d = tempfile.mkdtemp()
+srv = pgserver.get_server(d)
+os.environ["TEST_DATABASE_URL"] = srv.get_uri()
+try:
+    raise SystemExit(pytest.main(["tests/test_db_upsert.py", "tests/test_db_index_reads.py", "-q"]))
+finally:
+    srv.cleanup()
+PY
 ```
+
+**Never point `TEST_DATABASE_URL` at your real `DATABASE_URL`** — the DB test
+fixtures truncate every table.
 
 ## Manual smoke test (requires a real account + Supabase)
 
