@@ -27,6 +27,10 @@ uv run panorama-rag preview    # DRY RUN: print a small sample of fetched data, 
 uv run panorama-rag backfill   # one-time: pull full history of every dialog
 uv run panorama-rag sync       # repeatable: pull only new messages (cron this)
 uv run panorama-rag status     # per-chat message counts and backfill state
+
+uv run panorama-rag index --dry-run  # DRY RUN: print sample chunks, no embedding, no writes
+uv run panorama-rag index            # chunk + embed + store in Chroma Cloud
+uv run panorama-rag index --rebuild  # re-embed from scratch after changing chunk params
 ```
 
 Run `sync` on a schedule, e.g. crontab:
@@ -42,6 +46,36 @@ Run `sync` on a schedule, e.g. crontab:
   Settings → Devices.
 - `DATABASE_URL` contains your DB password — same treatment.
 - Only run this against an account you own or are explicitly authorized to access.
+
+## Indexing (RAG steps 2-3)
+
+`index` reads the messages already in Postgres, packs them into ~384-token
+conversation chunks, embeds them with OpenAI `text-embedding-3-large`, and stores
+them in Chroma Cloud. Chunk ids are deterministic and content-hashed, so
+re-running is cheap: unchanged chunks are never re-embedded. A first full run
+over ~25K messages produces ~3,790 chunks for roughly $0.16; the second run
+embeds nothing.
+
+Chunks are built by **gap-bounded token packing** — messages are packed in time
+order up to the token target, with a hard break when the chat has been silent for
+more than 6 hours. This keeps a question and the reply that answered it in the
+same chunk, which per-message chunking cannot do when the median message is 20
+characters long. See
+`docs/superpowers/specs/2026-08-02-chunking-embedding-chromadb-design.md`.
+
+**Privacy note: indexing sends the text of every ingested message to OpenAI's
+embeddings API.** Ingestion alone keeps your corpus between Telegram and your own
+Postgres; indexing does not. This is a deliberate trade for embedding quality and
+zero infrastructure. To keep everything local instead, replace
+`build_embeddings()` in `embedding.py` with a local model — it is the only place
+the choice is made.
+
+Run `index` after `sync` to keep the vector store current:
+
+```
+0 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag sync >> sync.log 2>&1
+30 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag index >> index.log 2>&1
+```
 
 ## Development
 

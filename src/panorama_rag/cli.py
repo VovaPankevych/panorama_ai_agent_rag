@@ -5,10 +5,14 @@ import asyncio
 import logging
 
 from . import db as db_module
+from .chunking import ChunkParams
 from .config import get_settings, parse_filter
+from .embedding import build_embeddings
+from .indexer import run_index
 from .ingest import run_backfill, run_sync
 from .preview import run_preview
 from .telegram_client import TelegramSource, build_client, login, qr_login, start_client
+from .vectorstore import build_store, verify_collection
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,6 +29,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_preview.add_argument("--chats", type=int, default=3, help="how many dialogs to sample (default 3)")
     p_preview.add_argument("--messages", type=int, default=5, help="messages per dialog (default 5)")
     p_preview.add_argument("--chat", default=None, help="only this chat (id or @username)")
+    p_index = sub.add_parser(
+        "index", help="Chunk messages, embed them, and store them in Chroma Cloud"
+    )
+    p_index.add_argument("--chat", default=None, help="only this chat (id or @username)")
+    p_index.add_argument("--dry-run", action="store_true",
+                         help="print sample chunks and counts; no API calls, no writes")
+    p_index.add_argument("--rebuild", action="store_true",
+                         help="ignore stored hashes and re-embed from scratch")
+    p_index.add_argument("--samples", type=int, default=2,
+                         help="chunks to print per chat in --dry-run (default 2)")
     return parser
 
 
@@ -110,6 +124,59 @@ async def _cmd_preview(args) -> None:
         await client.disconnect()
 
 
+class _ReadAdapter:
+    """Binds the db module's index reads to a pooled connection."""
+
+    def __init__(self, pool):
+        self._pool = pool
+
+    async def fetch_chats(self):
+        async with self._pool.acquire() as conn:
+            return await db_module.fetch_index_chats(conn)
+
+    async def fetch_messages(self, chat_id):
+        async with self._pool.acquire() as conn:
+            return await db_module.fetch_index_messages(conn, chat_id)
+
+
+def _make_sampler(n: int):
+    def on_sample(chat, chunks):
+        print(f"\n=== CHAT id={chat.id} title={chat.title!r} chunks={len(chunks)} ===")
+        for c in chunks[:n]:
+            print(f"\n--- {c.id} · {c.metadata['n_messages']} msgs · "
+                  f"{c.metadata['senders']} ---")
+            print(c.text)
+    return on_sample
+
+
+async def _cmd_index(args) -> None:
+    settings = get_settings()
+    pool = await _require_db(settings)
+    try:
+        params = ChunkParams(
+            target_tokens=settings.chunk_target_tokens,
+            overlap_tokens=settings.chunk_overlap_tokens,
+            hard_gap_seconds=settings.chunk_hard_gap_seconds,
+        )
+        store = None
+        if not args.dry_run:
+            store = build_store(settings, build_embeddings(settings))
+            verify_collection(store, settings)
+        stats = await run_index(
+            _ReadAdapter(pool), store, params,
+            batch_size=settings.chroma_upsert_batch,
+            include=parse_filter(settings.include_chats),
+            exclude=parse_filter(settings.exclude_chats),
+            only=args.chat, dry_run=args.dry_run, rebuild=args.rebuild,
+            on_sample=_make_sampler(args.samples) if args.dry_run else None,
+        )
+        if args.dry_run:
+            print(f"\nDry run complete — {stats.chunks} chunk(s) would be produced, "
+                  f"{stats.upserted} embedded. NOTHING was sent to OpenAI or Chroma.")
+    finally:
+        await pool.close()
+
+
 async def _cmd_status() -> None:
     settings = get_settings()
     pool = await _require_db(settings)
@@ -145,6 +212,8 @@ def main() -> None:
         asyncio.run(_cmd_ingest(args.command))
     elif args.command == "preview":
         asyncio.run(_cmd_preview(args))
+    elif args.command == "index":
+        asyncio.run(_cmd_index(args))
     elif args.command == "status":
         asyncio.run(_cmd_status())
 
