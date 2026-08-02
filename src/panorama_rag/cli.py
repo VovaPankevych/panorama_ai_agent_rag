@@ -201,9 +201,7 @@ async def _cmd_status() -> None:
         await pool.close()
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    args = build_parser().parse_args()
+def _dispatch(args) -> None:
     if args.command == "login":
         asyncio.run(_cmd_login())
     elif args.command == "qr-login":
@@ -216,6 +214,16 @@ def main() -> None:
         asyncio.run(_cmd_index(args))
     elif args.command == "status":
         asyncio.run(_cmd_status())
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    args = build_parser().parse_args()
+    try:
+        _dispatch(args)
+    except RuntimeError as err:
+        # Configuration problems are the user's to fix, not stack traces to read.
+        raise SystemExit(f"error: {err}") from None
 
 
 if __name__ == "__main__":
