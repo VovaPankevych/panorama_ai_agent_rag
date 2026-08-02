@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Turn the 25,201 Telegram messages already in Supabase Postgres into ~3,454 retrievable vector chunks in Chroma Cloud, via an idempotent `panorama-rag index` command.
+**Goal:** Turn the 25,201 Telegram messages already in Supabase Postgres into ~3,790 retrievable vector chunks in Chroma Cloud, via an idempotent `panorama-rag index` command.
 
 **Architecture:** Mirrors the existing ingestion layer — a pure core (`chunking.py`, no I/O and no LangChain imports) with I/O isolated at the edges (`embedding.py`, `vectorstore.py`) and one orchestrator (`indexer.py`). Chunks are built by gap-bounded token packing over chat messages, identified deterministically, and content-hashed so re-runs never re-embed unchanged text.
 
@@ -1540,7 +1540,7 @@ Add a section after **Security**:
 conversation chunks, embeds them with OpenAI `text-embedding-3-large`, and
 stores them in Chroma Cloud. Chunk ids are deterministic and content-hashed,
 so re-running is cheap: unchanged chunks are never re-embedded. A first full
-run over ~25K messages produces ~3,450 chunks for roughly $0.15.
+run over ~25K messages produces ~3,790 chunks for roughly $0.16.
 
 **Privacy note: indexing sends the text of every ingested message to OpenAI's
 embeddings API.** Ingestion alone keeps your corpus between Telegram and your
@@ -1580,17 +1580,17 @@ Expected: readable rendered chunks with a `Chat: … (…) · YYYY-MM-DD` header
 - [ ] **Step 2: Sanity-check the chunk count against the spec's prediction**
 
 Run: `uv run panorama-rag index --dry-run 2>&1 | tail -3`
-Expected: `chunks≈3454` (within a few percent — the spec's simulation). A wildly different number means a packing bug; investigate before embedding.
+Expected: `chunks=3790` (the spec's measured figure). A wildly different number means a packing bug; investigate before embedding.
 
 - [ ] **Step 3: First real run**
 
 Run: `uv run panorama-rag index`
-Expected: completes; final log line reports `chunks=~3454 upserted=~3454 skipped=0 deleted=0`.
+Expected: completes; final log line reports `chunks=3790 upserted=3790 skipped=0 deleted=0`.
 
 - [ ] **Step 4: Verify idempotency — the key property**
 
 Run: `uv run panorama-rag index`
-Expected: `upserted=0 skipped=~3454 deleted=0`. **Zero** embed calls on the second run.
+Expected: `upserted=0 skipped=3790 deleted=0`. **Zero** embed calls on the second run.
 
 - [ ] **Step 5: Verify the model guard**
 

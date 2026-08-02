@@ -121,3 +121,34 @@ class FakeDb:
             oldest_message_id=min([x for x in (prev_oldest, oldest) if x is not None], default=None),
             backfill_complete=prev_done or backfill_complete,
         )
+
+
+def make_index_message(**overrides):
+    """A stand-in for models.IndexMessage with plain-text defaults."""
+    from datetime import datetime, timezone
+
+    from panorama_rag.models import IndexMessage
+
+    base = dict(
+        message_id=1,
+        date=datetime(2026, 7, 14, 18, 0, tzinfo=timezone.utc),
+        sender_id=7,
+        sender_first_name="Anton",
+        sender_last_name=None,
+        sender_username="anton",
+        text="hello",
+        media_type=None,
+        is_forwarded=False,
+        is_service=False,
+    )
+    base.update(overrides)
+    return IndexMessage(**base)
+
+
+def make_chat(**overrides):
+    from panorama_rag.models import Chat
+
+    base = dict(id=-100, type="group", title="Panorama Team",
+                username="panorama", members_count=10)
+    base.update(overrides)
+    return Chat(**base)

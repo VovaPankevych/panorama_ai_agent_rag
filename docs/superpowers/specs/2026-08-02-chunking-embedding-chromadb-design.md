@@ -91,6 +91,17 @@ Simulated over the real corpus. `1-msg%` is the share of chunks containing a sin
 
 The residual 7.2% is largely irreducible: it is dominated by the 170 private chats that genuinely contain only one or two messages.
 
+**Actual output of the implemented chunker** (measured 2026-08-02, after correcting the token accounting to include the newline that joins rendered lines — the simulation above undercounted by ~7%):
+
+| Metric | Value |
+|---|---|
+| Chunks | **3,790** (all ids unique — no collisions) |
+| Median / p95 / max tokens | 374 / 403 / 2,552 |
+| Single-message chunks | **255 (6.7%)** — better than the simulated 7.2% |
+| Total tokens incl. overlap | 1,241,147 |
+| Embedding cost | **$0.16** |
+| Chats producing chunks | 163 of 173 (10 have no indexable messages) |
+
 ---
 
 ## 4. Architecture
@@ -242,7 +253,7 @@ Processes **one chat at a time** so memory stays flat regardless of corpus size.
 
 **Step 5 must precede step 6.** Upserting before deleting means a crash mid-chat never leaves a gap in the index — at worst it leaves a stale chunk that the next run removes.
 
-**Manual batching in step 5 is required.** `langchain_chroma`'s `add_texts` calls `collection.upsert` (giving the overwrite semantics this design depends on) but, unlike `from_texts` and `update_documents`, it does **not** split against the server's maximum batch size. Handing it all 3,454 chunks at once would fail against Chroma Cloud.
+**Manual batching in step 5 is required.** `langchain_chroma`'s `add_texts` calls `collection.upsert` (giving the overwrite semantics this design depends on) but, unlike `from_texts` and `update_documents`, it does **not** split against the server's maximum batch size. Handing it all 3,790 chunks at once would fail against Chroma Cloud.
 
 ### Flags
 
@@ -252,7 +263,7 @@ Processes **one chat at a time** so memory stays flat regardless of corpus size.
 
 ### Expected first run
 
-3,454 chunks, ~1.1M tokens including overlap, **≈$0.15**. Every subsequent run costs approximately nothing, since only chats with new or edited messages produce changed hashes.
+3,790 chunks, 1.24M tokens including overlap, **≈$0.16** (measured against the real corpus). Every subsequent run costs approximately nothing, since only chats with new or edited messages produce changed hashes.
 
 ---
 
@@ -340,14 +351,14 @@ Deferred, noted so the boundary is explicit:
 - **Contextual retrieval** — prepending an LLM-generated one-line summary to each chunk before embedding. Meaningful recall gains for roughly $2 at this corpus size, but non-deterministic and premature: it should follow observation of real queries failing, not precede it. This is the most likely v2 upgrade.
 - **Media enrichment** — transcribing voice messages or OCR'ing images would add substantial retrievable content (4,218 media messages currently contribute only a placeholder). Depends on the ingestion layer downloading binaries, which it deliberately does not.
 - **Local embedding model** — considered and rejected for v1; the narrow `embedding.py` interface keeps the swap cheap should the privacy trade-off be revisited.
-- **Multiple collections / per-chat namespacing** — unnecessary at 3,454 chunks.
+- **Multiple collections / per-chat namespacing** — unnecessary at 3,790 chunks.
 
 ---
 
 ## 12. Success Criteria
 
 1. `index --dry-run` prints readable, correctly-rendered sample chunks and accurate diff counts without making any OpenAI or Chroma write call.
-2. A first full `index` run populates Chroma Cloud with approximately 3,454 chunks at a cost near $0.15.
+2. A first full `index` run populates Chroma Cloud with approximately 3,790 chunks at a cost near $0.16.
 3. Re-running `index` immediately afterwards embeds **zero** chunks and reports everything skipped.
 4. Running `sync` to ingest new messages, then `index`, embeds only the affected chats' changed chunks.
 5. Changing a chunk parameter and running `index --rebuild` replaces that chat's chunks with no orphans left behind.
