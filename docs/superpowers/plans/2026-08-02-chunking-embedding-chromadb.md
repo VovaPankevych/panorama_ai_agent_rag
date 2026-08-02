@@ -42,7 +42,7 @@
   - `models.IndexMessage` — frozen dataclass, fields listed in Step 3
   - `models.Chunk` — frozen dataclass with `id: str`, `text: str`, `content_hash: str`, `metadata: dict`
 
-- [ ] **Step 1: Add dependencies**
+- [x] **Step 1: Add dependencies**
 
 ```bash
 uv add langchain-openai langchain-chroma tiktoken
@@ -50,7 +50,7 @@ uv add langchain-openai langchain-chroma tiktoken
 
 Expected: resolves `langchain-openai>=1.4`, `langchain-chroma>=1.1`, pulling `langchain-core` and `chromadb` transitively. Verify none of `langchain`, `langchain-text-splitters` appear as direct dependencies in `pyproject.toml`.
 
-- [ ] **Step 2: Write the failing config test**
+- [x] **Step 2: Write the failing config test**
 
 Add to `tests/test_config.py`:
 
@@ -70,12 +70,12 @@ def test_indexing_defaults():
     assert s.openai_max_retries == 5
 ```
 
-- [ ] **Step 3: Run the test to verify it fails**
+- [x] **Step 3: Run the test to verify it fails**
 
 Run: `uv run pytest tests/test_config.py::test_indexing_defaults -v`
 Expected: FAIL — `AttributeError: 'Settings' object has no attribute 'embedding_model'`
 
-- [ ] **Step 4: Add the settings**
+- [x] **Step 4: Add the settings**
 
 In `src/panorama_rag/config.py`, after the existing `# Tuning` block and before the client-identity block:
 
@@ -100,12 +100,12 @@ In `src/panorama_rag/config.py`, after the existing `# Tuning` block and before 
     chunk_hard_gap_seconds: int = 21600  # 6 hours
 ```
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [x] **Step 5: Run the test to verify it passes**
 
 Run: `uv run pytest tests/test_config.py -v`
 Expected: PASS
 
-- [ ] **Step 6: Add the models**
+- [x] **Step 6: Add the models**
 
 Append to `src/panorama_rag/models.py`:
 
@@ -136,7 +136,7 @@ class Chunk:
     metadata: dict
 ```
 
-- [ ] **Step 7: Extend `.env.example`**
+- [x] **Step 7: Extend `.env.example`**
 
 Append:
 
@@ -164,7 +164,7 @@ CHUNK_OVERLAP_TOKENS=76
 CHUNK_HARD_GAP_SECONDS=21600
 ```
 
-- [ ] **Step 8: Run the full suite and commit**
+- [x] **Step 8: Run the full suite and commit**
 
 Run: `uv run pytest -q`
 Expected: all existing tests still pass.
@@ -195,7 +195,7 @@ git commit -m "feat: add indexing config, models, and LangChain dependencies"
   - `ChunkParams(target_tokens: int, overlap_tokens: int, hard_gap_seconds: int)` — frozen dataclass
   - `chunk_chat(chat: Chat, messages: list[IndexMessage], params: ChunkParams) -> list[Chunk]`
 
-- [ ] **Step 1: Add the message factory to `tests/fakes.py`**
+- [x] **Step 1: Add the message factory to `tests/fakes.py`**
 
 Append:
 
@@ -231,7 +231,7 @@ def make_chat(**overrides):
     return Chat(**base)
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/test_chunking.py`:
 
@@ -463,12 +463,12 @@ def test_header_present_in_chunk_text():
     assert c.text.startswith("Chat: Panorama Team (group) · 2026-07-14\n")
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `uv run pytest tests/test_chunking.py -v`
 Expected: FAIL — `ModuleNotFoundError: No module named 'panorama_rag.chunking'`
 
-- [ ] **Step 4: Implement the chunker**
+- [x] **Step 4: Implement the chunker**
 
 Create `src/panorama_rag/chunking.py`:
 
@@ -634,12 +634,12 @@ def chunk_chat(chat: Chat, messages: list[IndexMessage],
     return chunks
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `uv run pytest tests/test_chunking.py -v`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/panorama_rag/chunking.py tests/test_chunking.py tests/fakes.py
@@ -660,7 +660,7 @@ git commit -m "feat: add pure gap-bounded chunker for chat messages"
   - `async fetch_index_chats(conn) -> list[Chat]`
   - `async fetch_index_messages(conn, chat_id: int) -> list[IndexMessage]`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/test_db_index_reads.py`. It runs against a live Postgres only, matching the existing `tests/test_db_upsert.py` convention:
 
@@ -725,13 +725,13 @@ async def test_fetch_index_chats(conn):
     assert chats[0].type == "group"
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:55432/postgres uv run pytest tests/test_db_index_reads.py -v`
 (Start a throwaway Postgres first per the README: `docker run --rm -d --name pg-test -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16`)
 Expected: FAIL — `AttributeError: module 'panorama_rag.db' has no attribute 'fetch_index_messages'`
 
-- [ ] **Step 3: Implement the reads**
+- [x] **Step 3: Implement the reads**
 
 Add to `src/panorama_rag/db.py`, importing `Chunk`-free names — extend the existing import line to `from .models import Chat, IndexMessage, Message, Sender`:
 
@@ -778,12 +778,12 @@ async def fetch_index_messages(conn: asyncpg.Connection, chat_id: int) -> list[I
     ]
 ```
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `TEST_DATABASE_URL=... uv run pytest tests/test_db_index_reads.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/panorama_rag/db.py tests/test_db_index_reads.py
@@ -802,7 +802,7 @@ git commit -m "feat: add chronological chat/message reads for indexing"
 - Consumes: `config.Settings`.
 - Produces: `build_embeddings(settings: Settings) -> OpenAIEmbeddings`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/test_embedding.py`:
 
@@ -831,12 +831,12 @@ def test_build_embeddings_requires_api_key():
         build_embeddings(s)
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `uv run pytest tests/test_embedding.py -v`
 Expected: FAIL — `ModuleNotFoundError: No module named 'panorama_rag.embedding'`
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `src/panorama_rag/embedding.py`:
 
@@ -864,12 +864,12 @@ def build_embeddings(settings: Settings) -> OpenAIEmbeddings:
     )
 ```
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `uv run pytest tests/test_embedding.py -v`
 Expected: PASS. If `emb.model` is not exposed under that attribute name in the installed `langchain-openai`, inspect with `uv run python -c "from langchain_openai import OpenAIEmbeddings; print(OpenAIEmbeddings.model_fields.keys())"` and adjust the assertions to the real field names — do not change the constructor arguments.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/panorama_rag/embedding.py tests/test_embedding.py
@@ -897,7 +897,7 @@ git commit -m "feat: add OpenAI embeddings factory"
 
 **Note:** `langchain_chroma.Chroma` accepts `chroma_cloud_api_key` / `tenant` / `database` directly and builds the `chromadb.CloudClient` internally — do not construct one by hand.
 
-- [ ] **Step 1: Add a fake store to `tests/fakes.py`**
+- [x] **Step 1: Add a fake store to `tests/fakes.py`**
 
 Append:
 
@@ -934,7 +934,7 @@ class FakeStore:
             self.docs.pop(doc_id, None)
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/test_vectorstore.py`:
 
@@ -1029,12 +1029,12 @@ def test_verify_collection_tolerates_missing_metadata():
     vectorstore.verify_collection(FakeStore(collection_metadata=None), s)  # must not raise
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `uv run pytest tests/test_vectorstore.py -v`
 Expected: FAIL — `ModuleNotFoundError: No module named 'panorama_rag.vectorstore'`
 
-- [ ] **Step 4: Implement**
+- [x] **Step 4: Implement**
 
 Create `src/panorama_rag/vectorstore.py`:
 
@@ -1143,12 +1143,12 @@ def delete_ids(store, ids: list[str], batch_size: int) -> None:
         store.delete(ids=batch)
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `uv run pytest tests/test_vectorstore.py -v`
 Expected: PASS
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/panorama_rag/vectorstore.py tests/test_vectorstore.py tests/fakes.py
@@ -1174,7 +1174,7 @@ git commit -m "feat: add Chroma Cloud store with hash diffing and batched upsert
 
 `reader` is any object exposing `async fetch_chats()` and `async fetch_messages(chat_id)`, so tests can substitute a fake for the asyncpg pool.
 
-- [ ] **Step 1: Add a fake reader to `tests/fakes.py`**
+- [x] **Step 1: Add a fake reader to `tests/fakes.py`**
 
 Append:
 
@@ -1196,7 +1196,7 @@ class FakeReader:
         return list(self._messages.get(chat_id, []))
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 Create `tests/test_indexer.py`:
 
@@ -1312,12 +1312,12 @@ async def test_only_filter_restricts_to_one_chat():
     assert all(md["chat_id"] == -200 for _t, md in store.docs.values())
 ```
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `uv run pytest tests/test_indexer.py -v`
 Expected: FAIL — `ModuleNotFoundError: No module named 'panorama_rag.indexer'`
 
-- [ ] **Step 4: Implement the orchestrator**
+- [x] **Step 4: Implement the orchestrator**
 
 Create `src/panorama_rag/indexer.py`:
 
@@ -1421,12 +1421,12 @@ async def run_index(reader, store, params: ChunkParams, *, batch_size: int,
     return total
 ```
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [x] **Step 5: Run the tests to verify they pass**
 
 Run: `uv run pytest tests/test_indexer.py -v`
 Expected: PASS
 
-- [ ] **Step 6: Wire up the CLI**
+- [x] **Step 6: Wire up the CLI**
 
 In `src/panorama_rag/cli.py`, add to `build_parser()` after the `preview` parser:
 
@@ -1513,7 +1513,7 @@ And add to `main()`'s dispatch chain, before the `status` branch:
         asyncio.run(_cmd_index(args))
 ```
 
-- [ ] **Step 7: Verify the CLI wiring**
+- [x] **Step 7: Verify the CLI wiring**
 
 Run: `uv run panorama-rag index --help`
 Expected: help text listing `--chat`, `--dry-run`, `--rebuild`, `--samples`.
@@ -1521,7 +1521,7 @@ Expected: help text listing `--chat`, `--dry-run`, `--rebuild`, `--samples`.
 Run: `uv run pytest tests/test_cli.py -v`
 Expected: PASS (existing CLI tests unaffected).
 
-- [ ] **Step 8: Document in the README**
+- [x] **Step 8: Document in the README**
 
 In the Usage code block, after the `preview` line, add:
 
@@ -1552,7 +1552,7 @@ place the choice is made.
 Run `index` after `sync` to keep the vector store current.
 ```
 
-- [ ] **Step 9: Run the full suite and commit**
+- [x] **Step 9: Run the full suite and commit**
 
 Run: `uv run pytest -q`
 Expected: all pass.
@@ -1572,12 +1572,18 @@ git commit -m "feat: add index command wiring chunking, embeddings, and Chroma"
 
 **Prerequisite:** `.env` must contain a real `OPENAI_API_KEY`, `CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`, and the existing `DATABASE_URL`.
 
-- [ ] **Step 1: Dry run**
+> **Status 2026-08-02:** Steps 1-2 are done and passing. Steps 3-6 are **blocked**:
+> `.env` has `OPENAI_API_KEY` and `DATABASE_URL`, but `CHROMA_API_KEY`,
+> `CHROMA_TENANT`, and `CHROMA_DATABASE` are unset. `index` fails cleanly with
+> `error: CHROMA_API_KEY, CHROMA_TENANT, CHROMA_DATABASE required for indexing`.
+> Add those three to `.env` and the remaining steps can run unchanged.
+
+- [x] **Step 1: Dry run**
 
 Run: `uv run panorama-rag index --dry-run --samples 2 2>&1 | head -60`
 Expected: readable rendered chunks with a `Chat: … (…) · YYYY-MM-DD` header and `[MM-DD HH:MM] Name: text` lines, then a summary. Confirm no OpenAI or Chroma calls occurred (no network errors even with a bogus `CHROMA_API_KEY`).
 
-- [ ] **Step 2: Sanity-check the chunk count against the spec's prediction**
+- [x] **Step 2: Sanity-check the chunk count against the spec's prediction**
 
 Run: `uv run panorama-rag index --dry-run 2>&1 | tail -3`
 Expected: `chunks=3790` (the spec's measured figure). A wildly different number means a packing bug; investigate before embedding.
