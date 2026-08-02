@@ -152,3 +152,52 @@ def make_chat(**overrides):
                 username="panorama", members_count=10)
     base.update(overrides)
     return Chat(**base)
+
+
+class FakeStore:
+    """In-memory stand-in for langchain_chroma.Chroma.
+
+    Records call order so tests can assert upsert-before-delete.
+    """
+
+    def __init__(self, collection_metadata=None):
+        self.docs = {}  # id -> (page_content, metadata)
+        self.calls = []  # ("add", n) / ("delete", n)
+        self._collection = SimpleNamespace(metadata=collection_metadata)
+
+    def get(self, where=None, include=None):
+        ids, metadatas = [], []
+        for doc_id, (_text, md) in self.docs.items():
+            if where and md.get("chat_id") != where.get("chat_id"):
+                continue
+            ids.append(doc_id)
+            metadatas.append(md)
+        return {"ids": ids, "metadatas": metadatas}
+
+    def add_documents(self, documents, ids=None):
+        self.calls.append(("add", len(documents)))
+        for doc, doc_id in zip(documents, ids):
+            self.docs[doc_id] = (doc.page_content, doc.metadata)
+        return list(ids)
+
+    def delete(self, ids=None):
+        self.calls.append(("delete", len(ids)))
+        for doc_id in ids:
+            self.docs.pop(doc_id, None)
+
+
+class FakeReader:
+    """Stand-in for the Postgres read layer used by the indexer."""
+
+    def __init__(self, chats=None, messages_by_chat=None, fail_for=()):
+        self._chats = chats or []
+        self._messages = messages_by_chat or {}
+        self._fail_for = set(fail_for)
+
+    async def fetch_chats(self):
+        return list(self._chats)
+
+    async def fetch_messages(self, chat_id):
+        if chat_id in self._fail_for:
+            raise RuntimeError(f"boom for {chat_id}")
+        return list(self._messages.get(chat_id, []))
