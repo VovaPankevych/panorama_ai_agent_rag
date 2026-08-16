@@ -154,6 +154,23 @@ def make_chat(**overrides):
     return Chat(**base)
 
 
+def _matches(metadata, where):
+    """Evaluate the subset of Chroma's `where` grammar that build_filter emits:
+    equality, $gte/$lte, and $and."""
+    if "$and" in where:
+        return all(_matches(metadata, clause) for clause in where["$and"])
+    for key, condition in where.items():
+        value = metadata.get(key)
+        if isinstance(condition, dict):
+            if "$gte" in condition and not (value is not None and value >= condition["$gte"]):
+                return False
+            if "$lte" in condition and not (value is not None and value <= condition["$lte"]):
+                return False
+        elif value != condition:
+            return False
+    return True
+
+
 class FakeStore:
     """In-memory stand-in for langchain_chroma.Chroma.
 
@@ -164,10 +181,11 @@ class FakeStore:
     fake that returned everything hid a real truncation bug in `existing_hashes`.
     """
 
-    def __init__(self, collection_metadata=None, max_get=300):
+    def __init__(self, collection_metadata=None, max_get=300, hits=()):
         self.docs = {}  # id -> (page_content, metadata)
-        self.calls = []  # ("add", n) / ("delete", n)
+        self.calls = []  # ("add", n) / ("delete", n) / ("search", query)
         self.max_get = max_get
+        self.hits = list(hits)  # (id, text, metadata, score) for similarity search
         self._collection = SimpleNamespace(metadata=collection_metadata)
 
     def get(self, where=None, include=None, limit=None, offset=None):
@@ -191,6 +209,34 @@ class FakeStore:
         for doc, doc_id in zip(documents, ids):
             self.docs[doc_id] = (doc.page_content, doc.metadata)
         return list(ids)
+
+    def similarity_search_with_relevance_scores(self, query, k=4, filter=None):
+        """Seeded search. `self.hits` is a list of (id, text, metadata, score);
+        results come back in seeded order, filtered and truncated to k.
+
+        Scores are returned unfiltered, exactly as Chroma does — dropping the
+        low ones is `retrieval.search`'s job, and the tests check that boundary.
+
+        Out-of-range scores raise the same UserWarning langchain_core raises,
+        because that warning renders every Document into its message and would
+        spill private chat content into stderr. Modelling it here is what lets a
+        test prove the suppression works.
+        """
+        import warnings
+
+        from langchain_core.documents import Document
+
+        self.calls.append(("search", query))
+        out = []
+        for doc_id, text, md, score in self.hits:
+            if filter and not _matches(md, filter):
+                continue
+            out.append((Document(page_content=text, metadata=md, id=doc_id), score))
+        out = out[:k]
+        if any(not 0 <= score <= 1 for _, score in out):
+            warnings.warn(f"Relevance scores must be between 0 and 1, got {out}",
+                          UserWarning, stacklevel=2)
+        return out
 
     def delete(self, ids=None):
         self.calls.append(("delete", len(ids)))

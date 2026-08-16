@@ -3,16 +3,21 @@
 import argparse
 import asyncio
 import logging
+import uuid
 
 from . import db as db_module
+from .agent import ask, build_agent
 from .chunking import ChunkParams
 from .config import get_settings, parse_filter
 from .embedding import build_embeddings
 from .indexer import run_index
 from .ingest import run_backfill, run_sync
 from .preview import run_preview
+from .rendering import render
 from .telegram_client import TelegramSource, build_client, login, qr_login, start_client
 from .vectorstore import build_store, verify_collection
+
+log = logging.getLogger("panorama_rag.cli")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
                          help="ignore stored hashes and re-embed from scratch")
     p_index.add_argument("--samples", type=int, default=2,
                          help="chunks to print per chat in --dry-run (default 2)")
+    p_ask = sub.add_parser(
+        "ask", help="Ask the RAG agent one question about your chat history"
+    )
+    p_ask.add_argument("question", help="the question, in quotes")
+    p_ask.add_argument("--json", action="store_true", help="print the structured response as JSON")
+    p_ask.add_argument("--debug-scores", action="store_true",
+                       help="also print the relevance score of every retrieved chunk")
+    sub.add_parser("chat", help="Interactive REPL with the agent; remembers the conversation")
     return parser
 
 
@@ -177,6 +190,68 @@ async def _cmd_index(args) -> None:
         await pool.close()
 
 
+async def load_chats(settings):
+    """Snapshot the chat list, then close the pool.
+
+    Shared with `graph.make_graph`, which awaits it directly instead of nesting
+    event loops.
+    """
+    pool = await _require_db(settings)
+    try:
+        async with pool.acquire() as conn:
+            return await db_module.fetch_index_chats(conn)
+    finally:
+        await pool.close()
+
+
+def _load_chats(settings):
+    """Sync wrapper. The CLI finishes all async work before the agent starts, so
+    `agent.invoke` runs outside any event loop."""
+    return asyncio.run(load_chats(settings))
+
+
+def _build_session(settings, *, debug_scores: bool = False):
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per API call, unhelpful here
+    if debug_scores:
+        logging.getLogger("panorama_rag.retrieval").setLevel(logging.DEBUG)
+    chats = _load_chats(settings)
+    store = build_store(settings, build_embeddings(settings))
+    verify_collection(store, settings)
+    return build_agent(settings, store, chats)
+
+
+def _cmd_ask(args) -> None:
+    settings = get_settings()
+    agent = _build_session(settings, debug_scores=args.debug_scores)
+    response = ask(agent, args.question, thread_id=str(uuid.uuid4()))
+    if args.json:
+        print(response.model_dump_json(indent=2))
+    else:
+        print("\n" + render(response))
+
+
+def _cmd_chat() -> None:
+    settings = get_settings()
+    agent = _build_session(settings)
+    thread_id = str(uuid.uuid4())  # one thread for the session, so follow-ups have context
+    print("Ask about your chat history. Follow-up questions keep context. "
+          "Type 'exit' or press Ctrl-D to quit.")
+    while True:
+        try:
+            question = input("\n> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if not question:
+            continue
+        if question.lower() in ("exit", "quit"):
+            return
+        try:
+            print("\n" + render(ask(agent, question, thread_id=thread_id)))
+        except Exception:  # one bad turn must not end the session
+            log.exception("that question failed, try another")
+
+
 async def _cmd_status() -> None:
     settings = get_settings()
     pool = await _require_db(settings)
@@ -212,6 +287,10 @@ def _dispatch(args) -> None:
         asyncio.run(_cmd_preview(args))
     elif args.command == "index":
         asyncio.run(_cmd_index(args))
+    elif args.command == "ask":
+        _cmd_ask(args)  # sync: the agent loop runs outside any event loop
+    elif args.command == "chat":
+        _cmd_chat()
     elif args.command == "status":
         asyncio.run(_cmd_status())
 

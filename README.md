@@ -35,6 +35,9 @@ make index         # chunk + embed + store in Chroma Cloud
 make index-rebuild # re-embed from scratch after changing chunk params
 
 make refresh       # sync + index: bring Postgres AND Chroma up to date (cron this)
+
+make ask Q="what did the team decide about the launch?"   # one question
+make chat          # REPL; follow-up questions keep context
 ```
 
 Extra flags go through `ARGS`, like `npm run x -- --flag`:
@@ -90,6 +93,94 @@ entry instead of two staggered ones:
 ```
 0 * * * * cd /path/to/panorama_rag && /usr/bin/make refresh >> refresh.log 2>&1
 ```
+
+## Asking questions (RAG step 4)
+
+`ask` and `chat` run a LangChain agent over the indexed history. The agent has two
+tools — `search_chat_history` (semantic search with optional chat and date
+filters) and `list_chats` — and short-term memory, so follow-up questions resolve
+against earlier turns within a session.
+
+```bash
+make ask Q="що обговорювали про магазин взуття?"
+make ask Q="..." ARGS="--json"           # structured response as JSON
+make ask Q="..." ARGS="--debug-scores"   # every retrieved chunk's relevance
+make chat                                # multi-turn
+```
+
+### Web chat UI
+
+Two processes, two terminals:
+
+```bash
+make ui-install    # once: scaffolds ui/ (Next.js Agent Chat UI) and installs it
+make serve         # terminal 1: agent server on http://localhost:2024
+make ui            # terminal 2: chat UI on http://localhost:3000
+```
+
+The UI connects to graph id `panorama_rag` at `http://localhost:2024` (set in
+`ui/.env.local`). No LangSmith key is needed for a local server. Threads are
+persisted by the agent server, so conversations survive a page reload.
+
+Two flags in `make serve` are load-bearing, both documented in the Makefile:
+`--allow-blocking` (the search path is synchronous while the server's loop is
+async) and `DISABLE_TRUSTSTORE=true` (the server otherwise verifies TLS through
+macOS Security, which rejects Supabase's pooler certificate; this reverts to the
+standard certifi bundle the CLI already uses — certificates are still verified).
+
+### The response is structured, and its shape depends on the question
+
+The agent must answer with one of three schemas (`schemas.py`), and it picks
+which one fits:
+
+| Shape | When | Fields |
+|---|---|---|
+| `FactualAnswer` | a specific question | `answer`, `citations`, `confidence` |
+| `ConversationSummary` | "summarize", "what was discussed" | `summary`, `key_points`, `participants`, `period`, `citations` |
+| `NoInfo` | out of scope, or not in the archive | `reason`, `message` |
+
+Every answer carries citations pointing at the chunks it used, so you can trace a
+claim back to the conversation and timestamp it came from.
+
+`ToolStrategy` delivers that structured object through an artificial tool call,
+which leaves the final `AIMessage` empty — so a chat UI rendering `messages`
+would show a blank bubble. The `append_rendered_answer` hook in `agent.py` writes
+the rendered answer back into the message stream, which is what makes the web UI
+display anything at all. `rendering.render()` is shared with the CLI so the two
+surfaces cannot drift.
+
+### How out-of-scope questions are rejected
+
+`NoInfo` is one of the three schemas, so a refusal is structured data
+(`reason="out_of_scope"` or `"not_in_history"`), not prose that merely sounds
+like one.
+
+The enforcement is **mostly the model's judgment, deliberately**. The obvious
+design — reject anything whose retrieval relevance is too low — does not work
+here, and it is worth knowing why. Scores are `1 - l2_distance/sqrt(2)`, and
+measured against this corpus the in-scope and out-of-scope bands *overlap*:
+
+```
+"магазин взуття"  (in scope, Ukrainian)   0.311
+"shoe store"      (in scope, English)     0.152
+"weather in Kyiv" (OUT of scope)          0.236   <-- outranks a real question
+"president of France" (OUT of scope)     -0.294
+```
+
+The archive is Ukrainian, so an English question about it scores *below* an
+out-of-scope question that happens to mention Kyiv. No single threshold separates
+them. `RETRIEVAL_MIN_RELEVANCE` is therefore set to `0.0` and only trims the
+absurd tail; the system prompt makes the model reject outside-world questions
+before searching, and judge whether the excerpts actually answer the question
+after searching. Re-measure with `--debug-scores` if the corpus changes
+character.
+
+The same measurement is why the search tool tells the model to retry queries in
+Ukrainian or Russian when English results look weak.
+
+**Privacy note: asking sends retrieved message text to OpenAI**, in the chat
+completion as well as the embedding call. This extends the trade already made for
+indexing. `agent.build_model()` is the only place the provider is chosen.
 
 ## Development
 

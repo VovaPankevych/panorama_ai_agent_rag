@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     chroma_collection: str = "tg_chunks"
     chroma_upsert_batch: int = 100
 
+    # Agent (retrieval + chat model)
+    chat_model: str = "gpt-5.1"
+    retrieval_k: int = 8
+    # A floor, not a scope filter. Scores are 1 - l2_distance/sqrt(2), and the
+    # in/out-of-scope bands overlap on this corpus, so this only trims the absurd
+    # tail (measured: unrelated general-knowledge queries score below zero).
+    # Judging relevance is the model's job — see agent.SYSTEM_PROMPT.
+    retrieval_min_relevance: float = 0.0
+    agent_tool_call_limit: int = 8
+
     # Chunking — values measured against the real corpus, see the design spec
     chunk_target_tokens: int = 384
     chunk_overlap_tokens: int = 76

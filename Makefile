@@ -11,10 +11,11 @@
 UV   ?= uv
 RUN  := $(UV) run panorama-rag
 ARGS ?=
+Q    ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help install login qr-login preview backfill sync index index-dry \
-        index-rebuild refresh status test
+        index-rebuild refresh status ask chat serve ui-install ui test
 
 help: ## List available commands
 	@echo "panorama_rag commands — use: make <target> [ARGS=\"...\"]"
@@ -65,6 +66,47 @@ index-rebuild: ## Re-embed every chunk from scratch (pays for a full run)
 refresh: ## sync + index: bring Postgres AND Chroma fully up to date
 	$(MAKE) sync
 	$(MAKE) index
+
+# --- Ask the archive ---------------------------------------------------------
+
+# Question goes in Q so it needs no nested quoting:
+#   make ask Q="what did the team decide about the launch?"
+#   make ask Q="..." ARGS="--json"          machine-readable structured output
+#   make ask Q="..." ARGS="--debug-scores"  print every retrieved chunk's relevance
+ask: ## Ask one question (make ask Q="what was discussed about X?")
+	@test -n '$(Q)' || { echo 'usage: make ask Q="your question"'; exit 2; }
+	$(RUN) ask '$(Q)' $(ARGS)
+
+chat: ## Interactive REPL; follow-up questions keep context
+	$(RUN) chat $(ARGS)
+
+# --- Web chat UI (two processes: run serve and ui in separate terminals) ------
+
+# --allow-blocking: the search path (Chroma + OpenAI clients) is synchronous, and
+# the dev server rejects blocking calls on its event loop by default. Fine for a
+# single local user; the real fix is async tools.
+#
+# DISABLE_TRUSTSTORE: the server otherwise calls truststore.inject_into_ssl(),
+# verifying TLS through macOS Security, which rejects Supabase's pooler
+# certificate ("not standards compliant") and breaks every DB connection. This
+# reverts to Python's normal certifi CA bundle — the same verification the CLI
+# already uses. Certificates are still checked.
+serve: ## Start the agent server on :2024 (terminal 1)
+	DISABLE_TRUSTSTORE=true $(UV) run langgraph dev --allow-blocking --no-browser $(ARGS)
+
+ui-install: ## Scaffold / install the Agent Chat UI in ui/
+	@test -d ui || npx --yes create-agent-chat-app --project-name ui \
+		--package-manager npm --framework nextjs --include-agent react -Y
+	cd ui && npm install
+	@test -f ui/apps/web/.env.local || { \
+		echo 'NEXT_PUBLIC_API_URL=http://localhost:2024'   >  ui/apps/web/.env.local; \
+		echo 'NEXT_PUBLIC_ASSISTANT_ID=panorama_rag'       >> ui/apps/web/.env.local; \
+		echo 'NEXT_PUBLIC_LANGSMITH_API_KEY='              >> ui/apps/web/.env.local; }
+
+# Only the web app. The scaffold's root `dev` script also starts its own example
+# agent server on :2024, which would fight with `make serve`.
+ui: ## Start the chat UI on :3000 (terminal 2, needs `make serve` running)
+	cd ui/apps/web && npm run dev
 
 # --- Development -------------------------------------------------------------
 

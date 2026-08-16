@@ -14,3 +14,11 @@ __pycache__/
 *.pyc
 dist/
 
+# Agent server local state + chat UI build artifacts
+.langgraph_api/
+ui/node_modules/
+ui/**/node_modules/
+ui/**/.next/
+ui/**/.turbo/
+ui/apps/web/.env.local
+
