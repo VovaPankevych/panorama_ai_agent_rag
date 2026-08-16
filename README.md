@@ -13,30 +13,44 @@ is a separate later project that reads these tables.
 2. Create a Supabase project; copy the **Direct connection** (or Session pooler)
    Postgres URI from Project Settings → Database.
 3. `cp .env.example .env` and fill in `TG_API_ID`, `TG_API_HASH`, `DATABASE_URL`.
-4. `uv sync`
+4. `make install` (wraps `uv sync`)
 
 ## Usage
 
+Every command is in the `Makefile`. Run `make` on its own to list them:
+
 ```bash
-uv run panorama-rag login      # interactive: phone + code (+ 2FA). Prints TG_SESSION.
-uv run panorama-rag qr-login   # alternative: scan a QR from the official app — no code needed.
-                               # Telegram app -> Settings -> Devices -> Link Desktop Device.
+make login         # interactive: phone + code (+ 2FA). Prints TG_SESSION.
+make qr-login      # alternative: scan a QR from the official app — no code needed.
+                   # Telegram app -> Settings -> Devices -> Link Desktop Device.
 # paste the printed TG_SESSION=... line into .env
 
-uv run panorama-rag preview    # DRY RUN: print a small sample of fetched data, no DB writes (try first)
-uv run panorama-rag backfill   # one-time: pull full history of every dialog
-uv run panorama-rag sync       # repeatable: pull only new messages (cron this)
-uv run panorama-rag status     # per-chat message counts and backfill state
+make preview       # DRY RUN: print a small sample of fetched data, no DB writes (try first)
+make backfill      # one-time: pull full history of every dialog
+make sync          # repeatable: pull only new messages into Postgres
+make status        # per-chat message counts and backfill state
 
-uv run panorama-rag index --dry-run  # DRY RUN: print sample chunks, no embedding, no writes
-uv run panorama-rag index            # chunk + embed + store in Chroma Cloud
-uv run panorama-rag index --rebuild  # re-embed from scratch after changing chunk params
+make index-dry     # DRY RUN: print sample chunks, no embedding, no writes
+make index         # chunk + embed + store in Chroma Cloud
+make index-rebuild # re-embed from scratch after changing chunk params
+
+make refresh       # sync + index: bring Postgres AND Chroma up to date (cron this)
 ```
 
-Run `sync` on a schedule, e.g. crontab:
+Extra flags go through `ARGS`, like `npm run x -- --flag`:
+
+```bash
+make index ARGS="--chat @somechat"
+make test ARGS="tests/test_chunking.py -v"
+```
+
+Each target is a thin wrapper over `uv run panorama-rag <command>`, so the CLI is
+still there if you prefer it: `uv run panorama-rag sync`.
+
+Run `refresh` on a schedule, e.g. crontab (absolute paths — cron has a bare PATH):
 
 ```
-0 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag sync >> sync.log 2>&1
+0 * * * * cd /path/to/panorama_rag && /usr/bin/make refresh >> refresh.log 2>&1
 ```
 
 ## Security
@@ -70,17 +84,17 @@ zero infrastructure. To keep everything local instead, replace
 `build_embeddings()` in `embedding.py` with a local model — it is the only place
 the choice is made.
 
-Run `index` after `sync` to keep the vector store current:
+`index` must run after `sync`, which is what `make refresh` guarantees — one cron
+entry instead of two staggered ones:
 
 ```
-0 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag sync >> sync.log 2>&1
-30 * * * * cd /path/to/panorama_rag && /path/to/uv run panorama-rag index >> index.log 2>&1
+0 * * * * cd /path/to/panorama_rag && /usr/bin/make refresh >> refresh.log 2>&1
 ```
 
 ## Development
 
 ```bash
-uv run pytest -v                # unit tests (live DB tests skip without TEST_DATABASE_URL)
+make test                       # unit tests (live DB tests skip without TEST_DATABASE_URL)
 
 # To run the DB idempotency tests against a throwaway Postgres (Docker):
 docker run --rm -d --name pg-test -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16
@@ -109,11 +123,11 @@ fixtures truncate every table.
 ## Manual smoke test (requires a real account + Supabase)
 
 ```bash
-uv run panorama-rag login                 # complete phone/code/2FA, paste TG_SESSION into .env
-uv run panorama-rag backfill              # watch progress logs; let it finish (or Ctrl-C midway)
-uv run panorama-rag status                # confirm chats show message counts and [done]
-uv run panorama-rag backfill              # re-run: completed chats are skipped, no duplicates
-uv run panorama-rag sync                  # confirm it reports few/zero new messages
+make login       # complete phone/code/2FA, paste TG_SESSION into .env
+make backfill    # watch progress logs; let it finish (or Ctrl-C midway)
+make status      # confirm chats show message counts and [done]
+make backfill    # re-run: completed chats are skipped, no duplicates
+make sync        # confirm it reports few/zero new messages
 ```
 
 Verify in Supabase: `SELECT count(*) FROM tg_messages;` is non-zero and stable
