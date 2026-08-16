@@ -60,17 +60,30 @@ def verify_collection(store, settings: Settings) -> None:
         )
 
 
+# Chroma Cloud enforces a per-tenant quota on Get and silently truncates an
+# unbounded request to it — a chat with 2,786 chunks came back with 300 and the
+# rest were re-embedded on every run. Page explicitly at the quota instead.
+# Raising this requires a quota increase, or the request errors outright.
+GET_PAGE_SIZE = 300
+
+
 def existing_hashes(store, chat_id: int) -> dict[str, str]:
     """Chunk id -> stored content hash, for one chat.
 
     `include` is metadatas-only on purpose: the diff needs ids and hashes, and
     pulling documents and 3072-dimension vectors would dominate the run time.
     """
-    result = store.get(where={"chat_id": chat_id}, include=["metadatas"])
-    return {
-        doc_id: (metadata or {}).get("content_hash")
-        for doc_id, metadata in zip(result["ids"], result["metadatas"])
-    }
+    hashes: dict[str, str] = {}
+    offset = 0
+    while True:
+        result = store.get(where={"chat_id": chat_id}, include=["metadatas"],
+                           limit=GET_PAGE_SIZE, offset=offset)
+        ids = result["ids"]
+        for doc_id, metadata in zip(ids, result["metadatas"]):
+            hashes[doc_id] = (metadata or {}).get("content_hash")
+        if len(ids) < GET_PAGE_SIZE:
+            return hashes
+        offset += len(ids)
 
 
 def diff(chunks: list[Chunk], existing: dict[str, str]) -> tuple[list[Chunk], list[str]]:

@@ -158,21 +158,33 @@ class FakeStore:
     """In-memory stand-in for langchain_chroma.Chroma.
 
     Records call order so tests can assert upsert-before-delete.
+
+    `get` reproduces Chroma Cloud's Get quota: a request with no `limit` is
+    silently truncated to `max_get`, and asking for more than that errors. A
+    fake that returned everything hid a real truncation bug in `existing_hashes`.
     """
 
-    def __init__(self, collection_metadata=None):
+    def __init__(self, collection_metadata=None, max_get=300):
         self.docs = {}  # id -> (page_content, metadata)
         self.calls = []  # ("add", n) / ("delete", n)
+        self.max_get = max_get
         self._collection = SimpleNamespace(metadata=collection_metadata)
 
-    def get(self, where=None, include=None):
+    def get(self, where=None, include=None, limit=None, offset=None):
+        if limit is not None and limit > self.max_get:
+            raise RuntimeError(
+                f"Quota exceeded: 'Limit value' exceeded quota limit for action "
+                f"'Get': current usage of {limit} exceeds limit of {self.max_get}"
+            )
         ids, metadatas = [], []
         for doc_id, (_text, md) in self.docs.items():
             if where and md.get("chat_id") != where.get("chat_id"):
                 continue
             ids.append(doc_id)
             metadatas.append(md)
-        return {"ids": ids, "metadatas": metadatas}
+        start = offset or 0
+        end = start + (limit or self.max_get)
+        return {"ids": ids[start:end], "metadatas": metadatas[start:end]}
 
     def add_documents(self, documents, ids=None):
         self.calls.append(("add", len(documents)))

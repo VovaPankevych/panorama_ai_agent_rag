@@ -59,6 +59,36 @@ def test_existing_hashes_empty_for_unknown_chat():
     assert vectorstore.existing_hashes(FakeStore(), -999) == {}
 
 
+def test_existing_hashes_pages_past_the_server_get_cap():
+    """Chroma Cloud truncates an unbounded Get at 300 records without saying so.
+
+    A chat with more chunks than the cap must still report every stored hash,
+    or the diff re-embeds the remainder on every run and never clears its stale
+    ids. This is the bug the first live run hit: 2,786 chunks, 300 seen.
+    """
+    store = FakeStore()
+    store.docs = {
+        f"-100:{i}:{i}": ("t", {"chat_id": -100, "content_hash": f"h{i}"})
+        for i in range(700)
+    }
+    hashes = vectorstore.existing_hashes(store, -100)
+    assert len(hashes) == 700
+    assert hashes["-100:699:699"] == "h699"
+
+
+def test_existing_hashes_fails_loudly_on_a_lower_tenant_quota():
+    """Get quotas are per-tenant. If one is below our page size, the run must
+    error rather than quietly read a partial index — silent truncation is the
+    failure mode this pagination exists to prevent."""
+    store = FakeStore(max_get=50)
+    store.docs = {
+        f"-100:{i}:{i}": ("t", {"chat_id": -100, "content_hash": f"h{i}"})
+        for i in range(120)
+    }
+    with pytest.raises(RuntimeError, match="Quota exceeded"):
+        vectorstore.existing_hashes(store, -100)
+
+
 # --- batching ---
 
 def test_upsert_batches_at_the_configured_size():

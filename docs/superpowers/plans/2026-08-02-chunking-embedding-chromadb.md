@@ -1572,11 +1572,19 @@ git commit -m "feat: add index command wiring chunking, embeddings, and Chroma"
 
 **Prerequisite:** `.env` must contain a real `OPENAI_API_KEY`, `CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`, and the existing `DATABASE_URL`.
 
-> **Status 2026-08-02:** Steps 1-2 are done and passing. Steps 3-6 are **blocked**:
-> `.env` has `OPENAI_API_KEY` and `DATABASE_URL`, but `CHROMA_API_KEY`,
-> `CHROMA_TENANT`, and `CHROMA_DATABASE` are unset. `index` fails cleanly with
-> `error: CHROMA_API_KEY, CHROMA_TENANT, CHROMA_DATABASE required for indexing`.
-> Add those three to `.env` and the remaining steps can run unchanged.
+> **Status 2026-08-16:** Unblocked and complete. The Chroma Cloud tenant had no
+> database, so `panorama_rag` was created under tenant
+> `28614520-a8b1-463c-849f-40bc634b20a2` and both values were written to `.env`.
+> All six steps have now run against the real services.
+>
+> **Step 4 caught a real bug.** The first re-run reported `upserted=2486
+> skipped=1304` instead of `upserted=0 skipped=3790`. Cause: Chroma Cloud
+> enforces a per-tenant quota of 300 records on `Get` and *silently truncates* an
+> unbounded request to it, so `existing_hashes` saw only 300 of the largest
+> chat's 2,786 chunks. Every run re-embedded the remaining 2,486, and stale ids
+> beyond the first page could never be deleted. Fixed by paging `store.get` at
+> `GET_PAGE_SIZE = 300`; `tests/fakes.py:FakeStore` now models the quota so the
+> suite can catch this class of bug. Re-verified live: `upserted=0 skipped=3790`.
 
 - [x] **Step 1: Dry run**
 
@@ -1588,17 +1596,17 @@ Expected: readable rendered chunks with a `Chat: … (…) · YYYY-MM-DD` header
 Run: `uv run panorama-rag index --dry-run 2>&1 | tail -3`
 Expected: `chunks=3790` (the spec's measured figure). A wildly different number means a packing bug; investigate before embedding.
 
-- [ ] **Step 3: First real run**
+- [x] **Step 3: First real run**
 
 Run: `uv run panorama-rag index`
 Expected: completes; final log line reports `chunks=3790 upserted=3790 skipped=0 deleted=0`.
 
-- [ ] **Step 4: Verify idempotency — the key property**
+- [x] **Step 4: Verify idempotency — the key property**
 
 Run: `uv run panorama-rag index`
 Expected: `upserted=0 skipped=3790 deleted=0`. **Zero** embed calls on the second run.
 
-- [ ] **Step 5: Verify the model guard**
+- [x] **Step 5: Verify the model guard**
 
 Run: `EMBEDDING_MODEL=text-embedding-3-small uv run panorama-rag index`
 Expected: fails immediately with the "Vectors would be incompatible" RuntimeError, before any write.
