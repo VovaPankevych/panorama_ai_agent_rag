@@ -64,5 +64,42 @@ class NoInfo(BaseModel):
     message: str = Field(description="One sentence telling the user why, without guessing an answer")
 
 
-# The model picks whichever member fits the question.
-AgentResponse = Union[FactualAnswer, ConversationSummary, NoInfo]
+class StudioDataAnswer(BaseModel):
+    """An answer about the studio's live operational data — bookings, clients,
+    halls, equipment, availability, revenue — taken from the Panorama Studio API."""
+
+    answer: str = Field(
+        description="The answer, stated directly, grounded only in what the API returned"
+    )
+    records: list[str] = Field(
+        description="One line per record the answer rests on, e.g. "
+        "'Booking 4821 · Hall Soft room · 2026-08-30 10:00-13:00 · Ivan Petrenko · paid 4500 UAH'"
+    )
+    tools_used: list[str] = Field(
+        description="Names of the API tools called to get this, e.g. ['get_bookings']"
+    )
+
+
+# Each specialist gets only the shapes its domain can produce. Narrower unions
+# are most of why routing to a specialist beats one agent holding every tool.
+ArchiveResponse = Union[FactualAnswer, ConversationSummary, NoInfo]
+BookingResponse = Union[StudioDataAnswer, NoInfo]
+
+# Every shape the supervisor can return, for callers that must handle them all.
+AgentResponse = Union[FactualAnswer, ConversationSummary, StudioDataAnswer, NoInfo]
+
+
+class Route(BaseModel):
+    """Which source can answer a question. The supervisor's only decision."""
+
+    destination: Literal["archive", "bookings", "out_of_scope"] = Field(
+        description=(
+            "archive: the user's personal Telegram conversations — what people said, "
+            "discussed, agreed, or sent in chats, groups and channels. "
+            "bookings: Panorama Studio's live operational data — bookings, clients, "
+            "halls, equipment, availability, schedules, payments, revenue, statistics. "
+            "out_of_scope: anything else, such as weather, news, public figures, "
+            "general knowledge, arithmetic, or coding help."
+        )
+    )
+    reason: str = Field(description="One short sentence explaining the choice")

@@ -5,13 +5,21 @@ stream so chat UIs have something to show. One renderer means the web interface
 can never drift from what the terminal reports.
 """
 
-from .schemas import ConversationSummary, NoInfo
+from .schemas import ConversationSummary, NoInfo, StudioDataAnswer
 
 
 def render(response) -> str:
     """Format any member of the AgentResponse union for a human."""
     if isinstance(response, NoInfo):
         return f"No info ({response.reason})\n{response.message}"
+
+    if isinstance(response, StudioDataAnswer):
+        lines = [response.answer]
+        if response.records:
+            lines += ["", "Records:"] + [f"  - {r}" for r in response.records]
+        if response.tools_used:
+            lines += ["", f"Source: Panorama Studio API ({', '.join(response.tools_used)})"]
+        return "\n".join(lines)
 
     if isinstance(response, ConversationSummary):
         lines = [response.summary, "", f"Period: {response.period}",

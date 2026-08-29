@@ -40,6 +40,9 @@ class Settings(BaseSettings):
 
     # Agent (retrieval + chat model)
     chat_model: str = "gpt-5.1"
+    # Routing is a classification, not a reasoning task — a small model is enough
+    # and keeps the extra supervisor hop cheap.
+    router_model: str = "gpt-5-mini"
     retrieval_k: int = 8
     # A floor, not a scope filter. Scores are 1 - l2_distance/sqrt(2), and the
     # in/out-of-scope bands overlap on this corpus, so this only trims the absurd
@@ -47,6 +50,13 @@ class Settings(BaseSettings):
     # Judging relevance is the model's job — see agent.SYSTEM_PROMPT.
     retrieval_min_relevance: float = 0.0
     agent_tool_call_limit: int = 8
+
+    # Panorama Studio bookings API, reached through the panorama_mcp server.
+    # Credentials are passed into the MCP subprocess; if unset here it falls back
+    # to the ones already in panorama_mcp/.env.
+    panorama_email: str | None = None
+    panorama_password: str | None = None
+    panorama_mcp_path: str = "../panorama_mcp"
 
     # Chunking — values measured against the real corpus, see the design spec
     chunk_target_tokens: int = 384

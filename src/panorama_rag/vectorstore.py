@@ -1,11 +1,13 @@
 """Chroma Cloud edge: collection wiring, hash diffing, batched upsert/delete."""
 
+import asyncio
 import logging
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 
 from .config import Settings
+from .embedding import build_embeddings
 from .models import Chunk
 
 log = logging.getLogger("panorama_rag.vectorstore")
@@ -117,3 +119,16 @@ def upsert_chunks(store, chunks: list[Chunk], batch_size: int) -> None:
 def delete_ids(store, ids: list[str], batch_size: int) -> None:
     for batch in _batches(ids, batch_size):
         store.delete(ids=batch)
+
+
+async def build_store_async(settings: Settings) -> Chroma:
+    """Construct the store off the event loop, then verify it.
+
+    `Chroma(...)` calls get_or_create_collection synchronously, so building it
+    inside an async server would block the loop. Searches themselves are async
+    (`asimilarity_search_with_relevance_scores`); only this one-time construction
+    needs the thread.
+    """
+    store = await asyncio.to_thread(build_store, settings, build_embeddings(settings))
+    verify_collection(store, settings)
+    return store

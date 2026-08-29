@@ -1,9 +1,9 @@
 """LangChain tools the agent calls to reach the chat history.
 
 Built by a factory rather than declared at module scope: the tools need the
-Chroma store and the chat list, and closing over them keeps every tool body
-synchronous. The chat snapshot is fetched once by the caller (async, via
-`db.fetch_index_chats`), so no tool has to drive an event loop.
+Chroma store and the chat list, and closing over them avoids module-level state.
+The chat snapshot is fetched once by the caller (via `db.fetch_index_chats`), so
+`list_chats` needs no I/O at all.
 """
 
 import logging
@@ -42,8 +42,8 @@ def build_tools(store, chats, *, k: int, min_relevance: float) -> list:
     """Return the tool list for `create_agent`."""
 
     @tool
-    def search_chat_history(query: str, chat: str = "", after: str = "",
-                            before: str = "") -> str:
+    async def search_chat_history(query: str, chat: str = "", after: str = "",
+                                  before: str = "") -> str:
         """Search the user's Telegram chat history for conversations matching a query.
 
         This is the ONLY source of truth. It searches meaning, not keywords, so
@@ -66,12 +66,13 @@ def build_tools(store, chats, *, k: int, min_relevance: float) -> list:
                 known = ", ".join(sorted(c.title or str(c.id) for c in chats)[:15])
                 return (f"No chat matches {chat!r}. Call list_chats to see the real "
                         f"names, or search without the chat filter. Some chats: {known}")
-        hits = retrieval.search(store, query, k=k, min_relevance=min_relevance,
-                                chat_id=chat_id, after=after or None, before=before or None)
+        hits = await retrieval.search(store, query, k=k, min_relevance=min_relevance,
+                                      chat_id=chat_id, after=after or None,
+                                      before=before or None)
         return retrieval.format_hits(hits)
 
     @tool
-    def list_chats(name_contains: str = "") -> str:
+    async def list_chats(name_contains: str = "") -> str:
         """List the chats available in the archive, with their message-chunk counts.
 
         Use this to find a chat's real name before filtering a search by it.

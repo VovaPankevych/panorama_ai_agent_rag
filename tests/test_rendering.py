@@ -53,3 +53,24 @@ def test_hook_appends_the_rendered_answer_as_a_message():
 def test_hook_does_nothing_without_a_structured_response():
     assert append_rendered_answer.after_agent({"structured_response": None}, None) is None
     assert append_rendered_answer.after_agent({}, None) is None
+
+
+def test_render_studio_data_answer_shows_records_and_source():
+    from panorama_rag.schemas import StudioDataAnswer
+
+    text = render(StudioDataAnswer(
+        answer="Three bookings today.",
+        records=["Booking 4821 · Soft room · 10:00-13:00 · Ivan"],
+        tools_used=["get_bookings"],
+    ))
+    assert "Three bookings today." in text
+    assert "Booking 4821" in text
+    assert "Panorama Studio API (get_bookings)" in text
+
+
+def test_render_studio_data_answer_without_records_omits_the_block():
+    from panorama_rag.schemas import StudioDataAnswer
+
+    text = render(StudioDataAnswer(answer="No bookings.", records=[], tools_used=[]))
+    assert "Records:" not in text
+    assert "Source:" not in text

@@ -36,7 +36,8 @@ make index-rebuild # re-embed from scratch after changing chunk params
 
 make refresh       # sync + index: bring Postgres AND Chroma up to date (cron this)
 
-make ask Q="what did the team decide about the launch?"   # one question
+make ask Q="what did the team decide about the launch?"   # -> chat archive
+make ask Q="show me today's bookings"                    # -> studio API
 make chat          # REPL; follow-up questions keep context
 ```
 
@@ -122,11 +123,64 @@ The UI connects to graph id `panorama_rag` at `http://localhost:2024` (set in
 `ui/.env.local`). No LangSmith key is needed for a local server. Threads are
 persisted by the agent server, so conversations survive a page reload.
 
-Two flags in `make serve` are load-bearing, both documented in the Makefile:
-`--allow-blocking` (the search path is synchronous while the server's loop is
-async) and `DISABLE_TRUSTSTORE=true` (the server otherwise verifies TLS through
-macOS Security, which rejects Supabase's pooler certificate; this reverts to the
-standard certifi bundle the CLI already uses — certificates are still verified).
+One setting in `make serve` is load-bearing, documented in the Makefile:
+`DISABLE_TRUSTSTORE=true`. The server otherwise verifies TLS through macOS
+Security, which rejects Supabase's pooler certificate; this reverts to the
+standard certifi bundle the CLI already uses — certificates are still verified.
+
+(`--allow-blocking` used to be needed too. Retrieval and the booking tools are
+both async now, so the event loop is never blocked and the flag is gone.)
+
+### Two sources, one router
+
+The agent answers from **two** sources and a LangGraph supervisor picks which:
+
+```
+                     ┌─► archive_agent   Telegram conversations (Chroma)
+question ─► route ───┼─► bookings_agent  Panorama Studio API (via panorama_mcp)
+                     └─► out_of_scope    refused without running an agent
+```
+
+`route` is one cheap classification call (`ROUTER_MODEL`, default `gpt-5-mini`).
+Routing the refusal at the supervisor means "what's the weather" costs one small
+call instead of a full agent run that ends in a refusal.
+
+The bookings specialist reaches the studio API through the existing
+**`panorama_mcp`** server, loaded over stdio as 11 read-only tools:
+`get_bookings`, `get_booking`, `search_clients`, `get_clients`, `get_client`,
+`get_statistics`, `get_halls`, `get_available_slots`, `get_available_dates`,
+`get_equipment`, `get_booking_comments`.
+
+**Authentication and 401s.** `panorama_mcp` logs in with `PANORAMA_EMAIL` /
+`PANORAMA_PASSWORD` and, when the API returns 401, re-logs in under a lock and
+retries the call once.
+
+Each tool call opens its own short-lived MCP session, so every call starts from a
+fresh login and a token can never go stale — 401-on-expiry cannot happen, and the
+MCP's retry still covers a token revoked mid-call. Measured cost of that: about
+**0.65s per tool call**, inside answers that take ~9s end to end.
+
+Holding one session open for the process lifetime would avoid even that, and was
+tried — it does not work here. `client.session()` is an anyio task group, and
+entering it in the graph factory's task while the server exits it from another
+raises *"Attempted to exit a cancel scope that isn't the current task's current
+cancel scope"*, after which every tool call fails with `ClosedResourceError`. It
+passes in a plain script and dies under the ASGI server. See the note at the top
+of `booking_tools.py`. To get a long-lived login back, run panorama_mcp as an
+HTTP server and set `transport: "http"` — that needs a third process, so it is
+not the default.
+
+Put the credentials in this project's `.env`, or leave them blank to use the ones
+already in `panorama_mcp/.env`.
+
+**Read-only.** The studio API exposes create/update/pay/delete endpoints; the MCP
+deliberately exposes none of them. The assistant answers *about* bookings and
+cannot change one.
+
+**Known limitation.** A question spanning both sources ("the client from the
+shoe-store chat — did they book a hall?") routes to exactly one specialist and
+will come back partial. A `both` destination that fans out and merges is the
+upgrade path.
 
 ### The response is structured, and its shape depends on the question
 
@@ -137,7 +191,8 @@ which one fits:
 |---|---|---|
 | `FactualAnswer` | a specific question | `answer`, `citations`, `confidence` |
 | `ConversationSummary` | "summarize", "what was discussed" | `summary`, `key_points`, `participants`, `period`, `citations` |
-| `NoInfo` | out of scope, or not in the archive | `reason`, `message` |
+| `StudioDataAnswer` | bookings, clients, halls, revenue | `answer`, `records`, `tools_used` |
+| `NoInfo` | out of scope, or not found | `reason`, `message` |
 
 Every answer carries citations pointing at the chunks it used, so you can trace a
 claim back to the conversation and timestamp it came from.

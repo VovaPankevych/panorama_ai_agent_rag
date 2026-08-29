@@ -6,7 +6,9 @@ import logging
 import uuid
 
 from . import db as db_module
-from .agent import ask, build_agent
+from .agent import ask, build_checkpointer
+from .booking_tools import load_booking_tools
+from .supervisor import build_supervisor
 from .chunking import ChunkParams
 from .config import get_settings, parse_filter
 from .embedding import build_embeddings
@@ -15,7 +17,7 @@ from .ingest import run_backfill, run_sync
 from .preview import run_preview
 from .rendering import render
 from .telegram_client import TelegramSource, build_client, login, qr_login, start_client
-from .vectorstore import build_store, verify_collection
+from .vectorstore import build_store, build_store_async, verify_collection
 
 log = logging.getLogger("panorama_rag.cli")
 
@@ -204,35 +206,40 @@ async def load_chats(settings):
         await pool.close()
 
 
-def _load_chats(settings):
-    """Sync wrapper. The CLI finishes all async work before the agent starts, so
-    `agent.invoke` runs outside any event loop."""
-    return asyncio.run(load_chats(settings))
+async def _build_session(settings, *, debug_scores: bool = False):
+    """Assemble the supervisor: chat snapshot, vector store, and MCP booking tools.
 
-
-def _build_session(settings, *, debug_scores: bool = False):
+    Booking tools are optional on purpose — if the MCP server or the Panorama API
+    is unreachable, the archive half must still work rather than the whole
+    assistant failing to start.
+    """
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per API call, unhelpful here
     if debug_scores:
         logging.getLogger("panorama_rag.retrieval").setLevel(logging.DEBUG)
-    chats = _load_chats(settings)
-    store = build_store(settings, build_embeddings(settings))
-    verify_collection(store, settings)
-    return build_agent(settings, store, chats)
+    chats = await load_chats(settings)
+    store = await build_store_async(settings)
+    try:
+        booking_tools = await load_booking_tools(settings)
+    except Exception as err:
+        log.warning("booking tools unavailable (%s); archive questions still work", err)
+        booking_tools = []
+    return build_supervisor(settings, store, chats, booking_tools,
+                            checkpointer=build_checkpointer())
 
 
-def _cmd_ask(args) -> None:
+async def _cmd_ask(args) -> None:
     settings = get_settings()
-    agent = _build_session(settings, debug_scores=args.debug_scores)
-    response = ask(agent, args.question, thread_id=str(uuid.uuid4()))
+    agent = await _build_session(settings, debug_scores=args.debug_scores)
+    response = await ask(agent, args.question, thread_id=str(uuid.uuid4()))
     if args.json:
         print(response.model_dump_json(indent=2))
     else:
         print("\n" + render(response))
 
 
-def _cmd_chat() -> None:
+async def _cmd_chat() -> None:
     settings = get_settings()
-    agent = _build_session(settings)
+    agent = await _build_session(settings)
     thread_id = str(uuid.uuid4())  # one thread for the session, so follow-ups have context
     print("Ask about your chat history. Follow-up questions keep context. "
           "Type 'exit' or press Ctrl-D to quit.")
@@ -247,7 +254,7 @@ def _cmd_chat() -> None:
         if question.lower() in ("exit", "quit"):
             return
         try:
-            print("\n" + render(ask(agent, question, thread_id=thread_id)))
+            print("\n" + render(await ask(agent, question, thread_id=thread_id)))
         except Exception:  # one bad turn must not end the session
             log.exception("that question failed, try another")
 
@@ -288,9 +295,9 @@ def _dispatch(args) -> None:
     elif args.command == "index":
         asyncio.run(_cmd_index(args))
     elif args.command == "ask":
-        _cmd_ask(args)  # sync: the agent loop runs outside any event loop
+        asyncio.run(_cmd_ask(args))
     elif args.command == "chat":
-        _cmd_chat()
+        asyncio.run(_cmd_chat())
     elif args.command == "status":
         asyncio.run(_cmd_status())
 

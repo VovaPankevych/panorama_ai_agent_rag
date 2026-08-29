@@ -82,10 +82,15 @@ def build_filter(chat_id: int | None = None, after: str | None = None,
     return {"$and": clauses}
 
 
-def search(store, query: str, *, k: int, min_relevance: float,
-           chat_id: int | None = None, after: str | None = None,
-           before: str | None = None) -> list[Hit]:
-    """Semantic search, filtered by metadata and trimmed at the relevance floor."""
+async def search(store, query: str, *, k: int, min_relevance: float,
+                 chat_id: int | None = None, after: str | None = None,
+                 before: str | None = None) -> list[Hit]:
+    """Semantic search, filtered by metadata and trimmed at the relevance floor.
+
+    Async so the agent's event loop is never blocked on network I/O — the
+    bookings side is async by necessity (MCP), and a half-async agent would
+    still stall the loop.
+    """
     where = build_filter(chat_id, after, before)
     kwargs = {"filter": where} if where else {}
     with warnings.catch_warnings():
@@ -95,7 +100,7 @@ def search(store, query: str, *, k: int, min_relevance: float,
         # content into stderr and any log that captures warnings. Suppressed
         # narrowly, by message, so unrelated warnings still surface.
         warnings.filterwarnings("ignore", message="Relevance scores must be between")
-        scored = store.similarity_search_with_relevance_scores(query, k=k, **kwargs)
+        scored = await store.asimilarity_search_with_relevance_scores(query, k=k, **kwargs)
     hits = [
         Hit(id=doc.id or "", text=doc.page_content, score=score, metadata=doc.metadata)
         for doc, score in scored

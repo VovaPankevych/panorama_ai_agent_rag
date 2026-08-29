@@ -73,18 +73,21 @@ refresh: ## sync + index: bring Postgres AND Chroma fully up to date
 #   make ask Q="what did the team decide about the launch?"
 #   make ask Q="..." ARGS="--json"          machine-readable structured output
 #   make ask Q="..." ARGS="--debug-scores"  print every retrieved chunk's relevance
+# Q is exported and expanded by the shell, not pasted into the command line by
+# make: that way a question containing apostrophes ("today's bookings"), quotes,
+# or $ needs no escaping.
+export Q
 ask: ## Ask one question (make ask Q="what was discussed about X?")
-	@test -n '$(Q)' || { echo 'usage: make ask Q="your question"'; exit 2; }
-	$(RUN) ask '$(Q)' $(ARGS)
+	@test -n "$$Q" || { echo 'usage: make ask Q="your question"'; exit 2; }
+	$(RUN) ask "$$Q" $(ARGS)
 
 chat: ## Interactive REPL; follow-up questions keep context
 	$(RUN) chat $(ARGS)
 
 # --- Web chat UI (two processes: run serve and ui in separate terminals) ------
 
-# --allow-blocking: the search path (Chroma + OpenAI clients) is synchronous, and
-# the dev server rejects blocking calls on its event loop by default. Fine for a
-# single local user; the real fix is async tools.
+# Retrieval and the MCP booking tools are both async now, so --allow-blocking is
+# no longer needed — the event loop is never blocked.
 #
 # DISABLE_TRUSTSTORE: the server otherwise calls truststore.inject_into_ssl(),
 # verifying TLS through macOS Security, which rejects Supabase's pooler
@@ -92,7 +95,7 @@ chat: ## Interactive REPL; follow-up questions keep context
 # reverts to Python's normal certifi CA bundle — the same verification the CLI
 # already uses. Certificates are still checked.
 serve: ## Start the agent server on :2024 (terminal 1)
-	DISABLE_TRUSTSTORE=true $(UV) run langgraph dev --allow-blocking --no-browser $(ARGS)
+	DISABLE_TRUSTSTORE=true $(UV) run langgraph dev --no-browser $(ARGS)
 
 ui-install: ## Scaffold / install the Agent Chat UI in ui/
 	@test -d ui || npx --yes create-agent-chat-app --project-name ui \

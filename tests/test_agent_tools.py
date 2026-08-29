@@ -52,53 +52,53 @@ def tools(store):
     return {t.name: t for t in build_tools(store, CHATS, k=8, min_relevance=0.2)}
 
 
-def test_search_tool_returns_formatted_hits():
+async def test_search_tool_returns_formatted_hits():
     store = FakeStore(hits=[("-100:1:3", "we shipped it", md(), 0.5)])
-    out = tools(store)["search_chat_history"].invoke({"query": "shipping"})
+    out = await tools(store)["search_chat_history"].ainvoke({"query": "shipping"})
     assert "we shipped it" in out
     assert "chunk_id=-100:1:3" in out
 
 
-def test_search_tool_returns_the_sentinel_when_nothing_clears_the_floor():
+async def test_search_tool_returns_the_sentinel_when_nothing_clears_the_floor():
     store = FakeStore(hits=[("-100:1:3", "unrelated", md(), 0.01)])
-    out = tools(store)["search_chat_history"].invoke({"query": "weather"})
+    out = await tools(store)["search_chat_history"].ainvoke({"query": "weather"})
     assert out == retrieval.NO_RELEVANT_HISTORY
 
 
-def test_search_tool_reports_an_unknown_chat_instead_of_silently_searching_everything():
+async def test_search_tool_reports_an_unknown_chat_instead_of_silently_searching_everything():
     """Silently ignoring the filter would answer from the wrong chat."""
     store = FakeStore(hits=[("-100:1:3", "text", md(), 0.9)])
-    out = tools(store)["search_chat_history"].invoke({"query": "q", "chat": "Nope"})
+    out = await tools(store)["search_chat_history"].ainvoke({"query": "q", "chat": "Nope"})
     assert "No chat matches" in out
     assert ("search", "q") not in store.calls
 
 
-def test_search_tool_scopes_to_the_named_chat():
+async def test_search_tool_scopes_to_the_named_chat():
     store = FakeStore(hits=[
         ("-100:1:3", "panorama text", md(chat_id=-100), 0.9),
         ("-200:1:3", "shoe text", md(chat_id=-200), 0.9),
     ])
-    out = tools(store)["search_chat_history"].invoke({"query": "q", "chat": "HypeStep"})
+    out = await tools(store)["search_chat_history"].ainvoke({"query": "q", "chat": "HypeStep"})
     assert "shoe text" in out
     assert "panorama text" not in out
 
 
 # --- list_chats ---
 
-def test_list_chats_lists_everything_by_default():
-    out = tools(FakeStore())["list_chats"].invoke({})
+async def test_list_chats_lists_everything_by_default():
+    out = await tools(FakeStore())["list_chats"].ainvoke({})
     assert "Panorama Studio Team" in out
     assert "HypeStep Магазин взуття" in out
 
 
-def test_list_chats_filters_by_substring():
-    out = tools(FakeStore())["list_chats"].invoke({"name_contains": "hypestep"})
+async def test_list_chats_filters_by_substring():
+    out = await tools(FakeStore())["list_chats"].ainvoke({"name_contains": "hypestep"})
     assert "HypeStep" in out
     assert "Panorama" not in out
 
 
-def test_list_chats_says_so_when_nothing_matches():
-    out = tools(FakeStore())["list_chats"].invoke({"name_contains": "zzz"})
+async def test_list_chats_says_so_when_nothing_matches():
+    out = await tools(FakeStore())["list_chats"].ainvoke({"name_contains": "zzz"})
     assert "No chats match" in out
 
 

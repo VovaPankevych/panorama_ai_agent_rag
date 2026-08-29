@@ -53,3 +53,43 @@ def test_every_field_carries_a_description_for_schema_routing():
     for model in (Citation, FactualAnswer, ConversationSummary, NoInfo):
         for name, field in model.model_fields.items():
             assert field.description, f"{model.__name__}.{name} has no description"
+
+
+# --- bookings side ---
+
+def test_studio_data_answer_validates():
+    from panorama_rag.schemas import StudioDataAnswer
+
+    answer = StudioDataAnswer(
+        answer="Three bookings today.",
+        records=["Booking 4821 · Soft room · 2026-08-29 10:00-13:00 · Ivan · paid 4500 UAH"],
+        tools_used=["get_bookings"],
+    )
+    assert answer.tools_used == ["get_bookings"]
+
+
+def test_route_rejects_an_unknown_destination():
+    from panorama_rag.schemas import Route
+
+    Route(destination="bookings", reason="asks about halls")
+    with pytest.raises(ValidationError):
+        Route(destination="somewhere_else", reason="x")
+
+
+def test_specialist_unions_cannot_produce_each_others_shapes():
+    """The narrow unions are why routing helps: the archive agent has no way to
+    emit a bookings answer, and vice versa."""
+    import typing
+
+    from panorama_rag.schemas import (
+        ArchiveResponse,
+        BookingResponse,
+        ConversationSummary,
+        FactualAnswer,
+        StudioDataAnswer,
+    )
+
+    archive = typing.get_args(ArchiveResponse)
+    bookings = typing.get_args(BookingResponse)
+    assert StudioDataAnswer not in archive
+    assert FactualAnswer not in bookings and ConversationSummary not in bookings

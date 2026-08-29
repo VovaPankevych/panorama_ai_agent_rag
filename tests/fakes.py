@@ -210,7 +210,7 @@ class FakeStore:
             self.docs[doc_id] = (doc.page_content, doc.metadata)
         return list(ids)
 
-    def similarity_search_with_relevance_scores(self, query, k=4, filter=None):
+    async def asimilarity_search_with_relevance_scores(self, query, k=4, filter=None):
         """Seeded search. `self.hits` is a list of (id, text, metadata, score);
         results come back in seeded order, filtered and truncated to k.
 
