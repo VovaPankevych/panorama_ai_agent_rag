@@ -1,0 +1,5 @@
+# Vercel installs this with `pip install -r requirements.txt`.
+# `.` builds and installs the panorama_mcp package from pyproject.toml,
+# which pulls in all runtime dependencies (mcp, httpx, pydantic,
+# pydantic-settings, cryptography). Keeps deps defined in one place.
+.

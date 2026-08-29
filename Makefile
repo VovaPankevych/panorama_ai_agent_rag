@@ -15,7 +15,8 @@ Q    ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help install login qr-login preview backfill sync index index-dry \
-        index-rebuild refresh status ask chat serve ui-install ui test
+        index-rebuild refresh status ask chat serve ui-install ui test \
+        test-mcp sync-mcp
 
 help: ## List available commands
 	@echo "panorama_rag commands — use: make <target> [ARGS=\"...\"]"
@@ -113,5 +114,30 @@ ui: ## Start the chat UI on :3000 (terminal 2, needs `make serve` running)
 
 # --- Development -------------------------------------------------------------
 
-test: ## Run the test suite
+# Two invocations, not one: both suites live in a package called `tests` and both
+# contain fakes.py and test_config.py, so a single pytest run collides on the
+# module names.
+test: ## Run both test suites (panorama_rag + panorama_mcp)
 	$(UV) run pytest -q $(ARGS)
+	$(MAKE) test-mcp
+
+test-mcp: ## Run only the panorama_mcp suite
+	$(UV) run pytest -q panorama_mcp/tests $(ARGS)
+
+# --- panorama_mcp -> deploy repo ---------------------------------------------
+
+# Development happens here; ../panorama_mcp stays the repo Vercel builds. This
+# pushes this copy over there so you can review, commit and push a deploy.
+# Excludes are what must NOT be overwritten in the target: its git history, its
+# own venv/env, and its own lockfile (this repo's is the workspace's).
+#   make sync-mcp ARGS="--dry-run"   see what would change first
+MCP_DEPLOY_REPO ?= ../panorama_mcp
+sync-mcp: ## Copy panorama_mcp/ out to the deploy repo, then show its git status
+	@test -d "$(MCP_DEPLOY_REPO)" || { echo "no deploy repo at $(MCP_DEPLOY_REPO)"; exit 2; }
+	rsync -a --delete $(ARGS) \
+		--exclude '.git/' --exclude '.venv/' --exclude '.env' \
+		--exclude 'uv.lock' --exclude '__pycache__/' --exclude '.pytest_cache/' \
+		--exclude '.idea/' \
+		panorama_mcp/ "$(MCP_DEPLOY_REPO)/"
+	@echo; echo "--- git status in $(MCP_DEPLOY_REPO) ---"
+	@cd "$(MCP_DEPLOY_REPO)" && git status --short || true

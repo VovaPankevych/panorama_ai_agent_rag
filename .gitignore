@@ -14,6 +14,12 @@ __pycache__/
 *.pyc
 dist/
 
+# Nested panorama_mcp workspace member (its own secrets and local state)
+panorama_mcp/.env
+panorama_mcp/.venv/
+panorama_mcp/.pytest_cache/
+panorama_mcp/.idea/
+
 # Agent server local state + chat UI build artifacts
 .langgraph_api/
 ui/node_modules/

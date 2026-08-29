@@ -145,8 +145,8 @@ question ─► route ───┼─► bookings_agent  Panorama Studio API (vi
 Routing the refusal at the supervisor means "what's the weather" costs one small
 call instead of a full agent run that ends in a refusal.
 
-The bookings specialist reaches the studio API through the existing
-**`panorama_mcp`** server, loaded over stdio as 11 read-only tools:
+The bookings specialist reaches the studio API through **`panorama_mcp/`**, a uv
+workspace member in this repo, loaded over stdio as 11 read-only tools:
 `get_bookings`, `get_booking`, `search_clients`, `get_clients`, `get_client`,
 `get_statistics`, `get_halls`, `get_available_slots`, `get_available_dates`,
 `get_equipment`, `get_booking_comments`.
@@ -170,8 +170,47 @@ of `booking_tools.py`. To get a long-lived login back, run panorama_mcp as an
 HTTP server and set `transport: "http"` — that needs a third process, so it is
 not the default.
 
-Put the credentials in this project's `.env`, or leave them blank to use the ones
-already in `panorama_mcp/.env`.
+Configuration lives in this project's `.env`:
+
+```
+PANORAMA_BASE_URL=https://api.panorama-studio.com.ua
+PANORAMA_EMAIL=...
+PANORAMA_PASSWORD=...
+PANORAMA_TIMEOUT=30
+```
+
+These are forwarded into the MCP subprocess and **win over `panorama_mcp/.env`**.
+Leave a line blank to fall through to that file instead — the server is started
+with its own directory as the working directory, which is what keeps that
+fallback working. `panorama_mcp/.env` is still what a standalone or deployed
+run of the MCP uses, so the credentials exist in both places; edit this one.
+
+### panorama_mcp lives here now
+
+`panorama_mcp/` is a uv workspace member, so `uv sync` installs both packages
+into one venv and the agent launches the server as `python -m panorama_mcp` on
+this same interpreter — no second environment to resolve.
+
+```bash
+make test        # both suites: panorama_rag (170) then panorama_mcp (62)
+make test-mcp    # just the MCP suite
+```
+
+They run as two pytest invocations, not one: both suites live in a package called
+`tests` and both contain `fakes.py` and `test_config.py`, so a single run collides
+on module names.
+
+**Deploying the public server.** `../panorama_mcp` is still the standalone repo
+Vercel builds, and this copy is where development happens. To ship a change:
+
+```bash
+make sync-mcp ARGS="--dry-run"   # review first
+make sync-mcp                    # copy out, prints git status in the deploy repo
+```
+
+then commit and push in `../panorama_mcp`. The sync excludes that repo's `.git`,
+`.venv`, `.env` and `uv.lock`, so only source moves. The two copies drift until
+you run it — that is the trade-off of keeping the deploy source separate.
 
 **Read-only.** The studio API exposes create/update/pay/delete endpoints; the MCP
 deliberately exposes none of them. The assistant answers *about* bookings and

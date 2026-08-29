@@ -56,7 +56,9 @@ class Settings(BaseSettings):
     # to the ones already in panorama_mcp/.env.
     panorama_email: str | None = None
     panorama_password: str | None = None
-    panorama_mcp_path: str = "../panorama_mcp"
+    panorama_base_url: str | None = None
+    panorama_timeout: float | None = None
+    panorama_mcp_path: str = "panorama_mcp"
 
     # Chunking — values measured against the real corpus, see the design spec
     chunk_target_tokens: int = 384

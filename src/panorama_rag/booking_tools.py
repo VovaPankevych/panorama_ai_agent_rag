@@ -25,6 +25,7 @@ process keeps one token. That needs a third process, so it is not the default.
 """
 
 import logging
+import sys
 from pathlib import Path
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -39,8 +40,18 @@ _tools: list | None = None
 def server_config(settings: Settings) -> dict:
     """stdio launch config for the panorama_mcp server.
 
-    Credentials are only forwarded when set here; otherwise the subprocess falls
-    back to the ones already in `panorama_mcp/.env`, so either location works.
+    Launched as `python -m panorama_mcp` using *this* interpreter: since
+    panorama_mcp is a workspace member it lives in the same venv, so there is no
+    second environment to resolve.
+
+    `cwd` matters. panorama_mcp's Settings read `.env` relative to the working
+    directory, so the process is started inside its own directory — that is what
+    keeps the "leave the credentials in panorama_mcp/.env" path working.
+
+    Anything set here is forwarded and wins over `panorama_mcp/.env`; anything
+    left unset falls through to that file. The MCP SDK merges what we pass over
+    its safe default environment (`{**get_default_environment(), **env}`), so
+    forwarding a partial set does not strip PATH and friends.
     """
     path = Path(settings.panorama_mcp_path)
     if not path.is_absolute():
@@ -51,18 +62,25 @@ def server_config(settings: Settings) -> dict:
             f"panorama_mcp not found at {path} — set PANORAMA_MCP_PATH in .env"
         )
 
-    env = {}
-    if settings.panorama_email:
-        env["PANORAMA_EMAIL"] = settings.panorama_email
-    if settings.panorama_password:
-        env["PANORAMA_PASSWORD"] = settings.panorama_password
-
-    return {
+    config = {
         "transport": "stdio",
-        "command": "uv",
-        "args": ["run", "--directory", str(path), "panorama-mcp"],
-        "env": env,
+        "command": sys.executable,
+        "args": ["-m", "panorama_mcp"],
+        "cwd": str(path),
     }
+    env = {
+        name: str(value)
+        for name, value in (
+            ("PANORAMA_EMAIL", settings.panorama_email),
+            ("PANORAMA_PASSWORD", settings.panorama_password),
+            ("PANORAMA_BASE_URL", settings.panorama_base_url),
+            ("PANORAMA_TIMEOUT", settings.panorama_timeout),
+        )
+        if value is not None and str(value) != ""
+    }
+    if env:
+        config["env"] = env
+    return config
 
 
 async def load_booking_tools(settings: Settings) -> list:
